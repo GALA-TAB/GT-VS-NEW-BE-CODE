@@ -11,6 +11,12 @@ const mediaSchema = new mongoose.Schema({
   }
 });
 
+const addOnPhotoSchema = new mongoose.Schema({
+  url: { type: String, required: true },
+  key: { type: String },
+  type: { type: String, enum: ['image'], default: 'image' }
+});
+
 const ServiceListingSchema = new mongoose.Schema(
   {
     serviceTypeId: {
@@ -226,6 +232,13 @@ const ServiceListingSchema = new mongoose.Schema(
         quantity: {
           type: Number,
           default: 1
+        },
+        photos: {
+          type: [addOnPhotoSchema],
+          validate: {
+            validator: (v) => !v || v.length <= 5,
+            message: 'An add-on can have at most 5 photos.'
+          }
         }
       }
     ],

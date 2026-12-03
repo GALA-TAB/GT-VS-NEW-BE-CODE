@@ -218,7 +218,17 @@ const serviceupdateSchema = Joi.object({
                 "number.min": "Quantity must be at least 1.",
                 "number.integer": "Quantity must be a whole number."
             }),
-
+            photos: Joi.array().max(5).items(
+                Joi.object({
+                    url: Joi.string().trim().required().messages({
+                        "any.required": "Photo URL is required."
+                    }),
+                    key: Joi.string().trim().allow(""),
+                    type: Joi.string().valid("image")
+                }).unknown(true)
+            ).messages({
+                "array.max": "An add-on can have at most 5 photos."
+            }),
         })
     ),
     cancellationPolicy: Joi.string().messages({
