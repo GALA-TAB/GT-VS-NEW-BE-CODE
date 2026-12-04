@@ -245,16 +245,32 @@ const startPayoutOnboarding = catchAsync(async (req, res, next) => {
   const account = await ensureAccount(req.user._id);
   const user = await User.findById(req.user._id).select('email firstName lastName countryName');
   if (!account.stripeAccountId) {
-    const connected = await stripe.accounts.create(
-      {
-        type: 'express',
-        email: user.email,
-        country: 'US',
-        capabilities: { transfers: { requested: true } },
-        metadata: { userId: String(req.user._id), purpose: 'referral_reward_payouts' }
-      },
-      { idempotencyKey: `referral-account-${req.user._id}` }
-    );
+    let connected;
+    try {
+      connected = await stripe.accounts.create(
+        {
+          type: 'express',
+          email: user.email,
+          country: 'US',
+          capabilities: { transfers: { requested: true } },
+          metadata: { userId: String(req.user._id), purpose: 'referral_reward_payouts' }
+        },
+        { idempotencyKey: `referral-account-${req.user._id}` }
+      );
+    } catch (error) {
+      // Stripe raises this when the platform account has not activated Connect
+      // (dashboard.stripe.com/connect) — an operator setup issue, not a user error.
+      if (/signed up for connect/i.test(error?.message || '')) {
+        console.error('Stripe Connect is not activated on the platform account:', error.message);
+        return next(
+          new AppError(
+            'Payout setup is temporarily unavailable while we finish configuring our payment provider. Please try again later or contact support.',
+            503
+          )
+        );
+      }
+      throw error;
+    }
     account.stripeAccountId = connected.id;
   }
   account.payoutOnboardingStatus = 'pending';
