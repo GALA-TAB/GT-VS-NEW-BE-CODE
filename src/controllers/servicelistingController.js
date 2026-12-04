@@ -16,6 +16,8 @@ const {
 } = require('../utils/stripe-utils/connect-accounts.util');
 const Email = require('../utils/email');
 const User = require('../models/users/User');
+const KYCDocument = require('../models/KYCDocument');
+const BusinessCertificate = require('../models/BusinessCertificate');
 const { normalizeIsDeleted, withSoftDeleteFilter } = require('../utils/softDeleteFilter');
 const createLog = require('../utils/createLog');
 const { generateTitleForListing } = require('../utils/generateListingTitle');
@@ -1985,7 +1987,7 @@ const getServiceListingLanding = catchAsync(async (req, res, next) => {
     //   path: 'venuesAmenities', // Populate the Amenities documents
     //   model: 'Category' // The model is Amenities
     // })
-    .populate('vendorId', { profilePicture: 1, email: 1, lastName: 1, firstName: 1 })
+    .populate('vendorId', { profilePicture: 1, email: 1, lastName: 1, firstName: 1, textForumStatus: 1 })
     .populate('faqs')
     .populate('eventTypes');
   const responseTime = await ServiceListing.aggregate([
@@ -2009,12 +2011,27 @@ const getServiceListingLanding = catchAsync(async (req, res, next) => {
     delete listingObj.location.address;
   }
 
+  // Vendor verification badge — same rule as servicelistingFormat (all 3 docs approved)
+  const [kycDoc, bizCert] = await Promise.all([
+    KYCDocument.findOne({ userId: serviceListing.vendorId._id }).select('status').lean(),
+    BusinessCertificate.findOne({ vendorId: serviceListing.vendorId._id }).select('status').lean()
+  ]);
+  const vendorObj = serviceListing.vendorId.toObject();
+  const badgeStatus =
+    kycDoc?.status === 'approved' &&
+    vendorObj.textForumStatus === 'approved' &&
+    bizCert?.status === 'approved'
+      ? 'approved'
+      : null;
+  delete vendorObj.textForumStatus;
+
   return res.status(200).json({
     status: 'success',
     data: {
       ...listingObj,
       vendorId: {
-        ...serviceListing.vendorId.toObject(),
+        ...vendorObj,
+        badgeStatus,
         BookingResponseTimeMinutes: responseTime[0]?.avgResponseTimeMinutes || 'N/A',
         avgChatResponseTimeMinutes: responseTime[0]?.avgChatResponseTimeMinutes || 'N/A'
       }
