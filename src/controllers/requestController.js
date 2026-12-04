@@ -36,6 +36,7 @@ const Email = require('../utils/email');
 const Pricing = require('../models/Pricing');
 const { maintoConnect } = require('../utils/stripe-utils/stripe-transfer.util');
 const Payment = require('../models/Payment');
+const Review = require('../models/Review');
 const Extensionbooking = require('../models/Extensionbooking');
 const Discount = require('../models/PromoDiscountCode');
 const { normalizeIsDeleted, withSoftDeleteFilter } = require('../utils/softDeleteFilter');
@@ -1138,9 +1139,19 @@ const getBookingById = catchAsync(async (req, res, next) => {
   const payment = await Payment.findOne({ booking: booking._id })
     .select('amount systemFee referralCommission escrowStatus stripeTransferId');
 
+  // The customer's review of this booking, so the frontend can offer
+  // "Edit review" instead of a duplicate "Leave a review" (same shape as bookingformat)
+  const reviewByUser = booking.user
+    ? await Review.findOne({
+        reviewOn: booking._id,
+        reviewer: booking.user._id,
+        isDeleted: false
+      })
+    : null;
+
   return res.status(200).json({
     status: 'success',
-    data: { ...booking.toObject(), payment }
+    data: { ...booking.toObject(), payment, reviewByUser }
   });
 });
 
