@@ -119,6 +119,8 @@ const getAgreementByBooking = catchAsync(async (req, res, next) => {
 
   const data = agreement.toObject();
   if (isBookingVendor) {
+    // Vendors only learn that an ID was received, never the images.
+    data.idProvided = !!(data.idFrontImage && data.idBackImage);
     delete data.idFrontImage;
     delete data.idBackImage;
   }
