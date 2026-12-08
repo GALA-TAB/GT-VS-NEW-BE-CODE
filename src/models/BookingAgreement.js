@@ -94,6 +94,7 @@ const BookingAgreementSchema = new Schema(
 
     // Per-section acknowledgements the customer ticked before signing
     acknowledgements: {
+      vendorRules: acknowledgementSchema,
       cancellation: acknowledgementSchema,
       terms: acknowledgementSchema,
       damage: acknowledgementSchema,
