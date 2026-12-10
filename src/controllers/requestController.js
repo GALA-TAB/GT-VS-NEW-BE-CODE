@@ -44,6 +44,7 @@ const { moderateText } = require('../utils/mediaModeration');
 const Wallet = require('../models/Wallet');
 const BookingAgreement = require('../models/BookingAgreement');
 const { sanitizeAgreementProof } = require('../utils/agreementProof');
+const { sanitizeEventLocation, formatEventLocation } = require('../utils/eventLocation');
 const ReferralAttribution = require('../models/ReferralAttribution');
 const ReferralCommission = require('../models/ReferralCommission');
 const { resolveReferralAttribution } = require('../utils/referralAttribution');
@@ -126,6 +127,7 @@ const createBooking = catchAsync(async (req, res, next) => {
     timezone,
     eventType,
     guestsOfHonor,
+    eventLocation,
     signatureImage,
     initialsImage,
     idFrontImage,
@@ -174,6 +176,21 @@ const createBooking = catchAsync(async (req, res, next) => {
   if (!listingExists) {
     return next(new AppError('Listing Not Found', 404));
   }
+
+  // Where the vendor's service is needed (non-venue bookings); shown to the vendor and the customer.
+  const bookingEventLocation = sanitizeEventLocation(eventLocation);
+  if (bookingEventLocation?.notes) {
+    const { approved, reasons } = moderateText(bookingEventLocation.notes);
+    if (!approved) {
+      return next(new AppError(
+        `Your location notes contain prohibited content: ${reasons[0]}`,
+        400,
+        { field: 'eventLocation.notes', reasons }
+      ));
+    }
+  }
+  const eventAddressText = formatEventLocation(bookingEventLocation);
+  const eventAddressSuffix = eventAddressText ? ` Service address: ${eventAddressText}.` : '';
   const existingBooking = await Booking.findOne({
     service,
     status: { $in: ['pending', 'booked'] },
@@ -454,6 +471,7 @@ const createBooking = catchAsync(async (req, res, next) => {
     servicePrice: addOnServices,
     eventType: eventType || null,
     guestsOfHonor: guestsOfHonor || [],
+    eventLocation: bookingEventLocation || undefined,
     referral: referralSnapshot
   });
   res.locals.dataId = booking._id; // Store the ID of the created booking in res.locals
@@ -557,8 +575,8 @@ const createBooking = catchAsync(async (req, res, next) => {
       userId: listingExists?.vendorId?._id,
       title: instantBookingCheck ? 'Booking Confirmed' : 'New Booking Request',
       message: instantBookingCheck
-        ? `A booking from ${user?.firstName} ${user?.lastName} has been confirmed.`
-        : `You have a new booking request from ${user?.firstName} ${user?.lastName}`,
+        ? `A booking from ${user?.firstName} ${user?.lastName} has been confirmed.${eventAddressSuffix}`
+        : `You have a new booking request from ${user?.firstName} ${user?.lastName}.${eventAddressSuffix}`,
       type: 'booking',
       fortype: 'new_venue',
       permission: 'bookings',
@@ -629,7 +647,7 @@ const createBooking = catchAsync(async (req, res, next) => {
     sendNotification({
       userId: listingExists?.vendorId?._id,
       title: 'New Booking Request',
-      message: `You have a new booking request from ${user?.firstName} ${user?.lastName}`,
+      message: `You have a new booking request from ${user?.firstName} ${user?.lastName}.${eventAddressSuffix}`,
       type: 'booking',
       fortype: 'new_venue',
       permission: 'bookings',
@@ -2671,9 +2689,22 @@ const getBookingServiceAddress = catchAsync(async (req, res, next) => {
     return next(new AppError('Service listing not found', 404));
   }
 
-  // Build address response from serviceAddress (preferred) or fallback to location
+  // Build address response: the address the service is needed at when the booking has one
+  // (non-venue vendors), otherwise serviceAddress (preferred) or fallback to location
+  const eventLoc = booking.eventLocation;
+  const hasEventLocation = !!eventLoc?.address;
+  const coordinates = hasEventLocation ? eventLoc : listing.location;
   let address = null;
-  if (listing.serviceAddress && listing.serviceAddress.street) {
+  if (hasEventLocation) {
+    address = {
+      street: eventLoc.address,
+      city: eventLoc.city,
+      state: eventLoc.state,
+      postalCode: eventLoc.postalCode,
+      country: eventLoc.country,
+      formattedAddress: formatEventLocation(eventLoc)
+    };
+  } else if (listing.serviceAddress && listing.serviceAddress.street) {
     address = {
       street: listing.serviceAddress.street,
       city: listing.serviceAddress.city,
@@ -2700,8 +2731,8 @@ const getBookingServiceAddress = catchAsync(async (req, res, next) => {
   }
 
   let mapLink = '';
-  if (listing.location?.latitude && listing.location?.longitude) {
-    mapLink = `https://www.google.com/maps?q=${listing.location.latitude},${listing.location.longitude}`;
+  if (coordinates?.latitude && coordinates?.longitude) {
+    mapLink = `https://www.google.com/maps?q=${coordinates.latitude},${coordinates.longitude}`;
   } else if (address?.formattedAddress) {
     mapLink = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address.formattedAddress)}`;
   }
@@ -2713,8 +2744,8 @@ const getBookingServiceAddress = catchAsync(async (req, res, next) => {
       serviceTitle: listing.title,
       serviceAddress: address,
       mapLink,
-      latitude: listing.location?.latitude,
-      longitude: listing.location?.longitude
+      latitude: coordinates?.latitude,
+      longitude: coordinates?.longitude
     }
   });
 });

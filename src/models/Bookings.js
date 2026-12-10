@@ -201,7 +201,20 @@ const BookingSchema = new Schema(
         type: String,
         trim: true
       }
-    ]
+    ],
+    // Where the service is needed. Set for non-venue vendors (the venue's address when one is
+    // booked with them, otherwise the address the customer entered).
+    eventLocation: {
+      address: { type: String, trim: true },
+      city: { type: String, trim: true },
+      state: { type: String, trim: true },
+      postalCode: { type: String, trim: true },
+      country: { type: String, trim: true },
+      notes: { type: String, trim: true },
+      latitude: Number,
+      longitude: Number,
+      source: { type: String, enum: ['venue', 'customer'] }
+    }
   },
   { timestamps: true }
 );

@@ -44,6 +44,19 @@ const requestSchema = Joi.object({
     }),
     guestsOfHonor: Joi.array().items(Joi.string().trim()).optional().messages({
         "array.base": "Guests of honor must be an array of names."
+    }),
+    eventLocation: Joi.object({
+        address: Joi.string().trim().max(200).allow('', null),
+        city: Joi.string().trim().max(100).allow('', null),
+        state: Joi.string().trim().max(100).allow('', null),
+        postalCode: Joi.string().trim().max(20).allow('', null),
+        country: Joi.string().trim().max(100).allow('', null),
+        notes: Joi.string().trim().max(500).allow('', null),
+        latitude: Joi.number().allow(null),
+        longitude: Joi.number().allow(null),
+        source: Joi.string().valid('venue', 'customer').allow(null)
+    }).optional().allow(null).messages({
+        "object.base": "Event location must be an object."
     })
 
 });

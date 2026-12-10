@@ -618,6 +618,7 @@ const bookingformat = [
       cancelReason: 1,
       extensionrequest: 1,
       addOnServices: '$servicePrice',
+      eventLocation: 1,
       createdAt: 1,
       updatedAt: 1,
       bookingRef: 1
