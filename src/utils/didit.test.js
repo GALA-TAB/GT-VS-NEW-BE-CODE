@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 
 process.env.DIDIT_WEBHOOK_SECRET = 'test-secret';
 // eslint-disable-next-line global-require
-const { verifyDiditWebhook, normalizeDiditStatus } = require('./didit');
+const { verifyDiditWebhook, normalizeDiditStatus, summarizeDiditDecision } = require('./didit');
 
 function sign(body, secret = process.env.DIDIT_WEBHOOK_SECRET) {
   return crypto.createHmac('sha256', secret).update(body).digest('hex');
@@ -74,4 +74,60 @@ test('verifyDiditWebhook rejects when signature/timestamp are missing', () => {
   const rawBody = Buffer.from(JSON.stringify({ status: 'Approved' }));
   assert.equal(verifyDiditWebhook({ rawBody, signature: null, timestamp: Math.floor(Date.now() / 1000) }), false);
   assert.equal(verifyDiditWebhook({ rawBody, signature: sign(rawBody), timestamp: null }), false);
+});
+
+test('summarizeDiditDecision returns null for a missing or non-object decision', () => {
+  assert.equal(summarizeDiditDecision(null), null);
+  assert.equal(summarizeDiditDecision(undefined), null);
+  assert.equal(summarizeDiditDecision('not an object'), null);
+});
+
+test('summarizeDiditDecision extracts the first instance of each feature plus flattened warnings', () => {
+  const decision = {
+    id_verifications: [
+      {
+        status: 'Approved',
+        document_type: 'Passport',
+        issuing_state_name: 'Spain',
+        document_number: 'AB1234567', // must not appear in the summary
+        full_name: 'María García López', // must not appear in the summary
+        warnings: [
+          {
+            feature: 'ID_VERIFICATION',
+            risk: 'DOCUMENT_EXPIRED',
+            log_type: 'warning',
+            short_description: 'Document expired'
+          }
+        ]
+      }
+    ],
+    face_matches: [{ status: 'Approved', score: 0.94 }],
+    liveness_checks: [{ status: 'Approved', score: 0.98 }],
+    aml_screenings: [{ status: 'Approved', total_hits: 0 }]
+  };
+
+  const summary = summarizeDiditDecision(decision);
+
+  assert.deepEqual(summary.idVerification, {
+    status: 'Approved',
+    documentType: 'Passport',
+    issuingCountry: 'Spain'
+  });
+  assert.deepEqual(summary.faceMatch, { status: 'Approved', score: 0.94 });
+  assert.deepEqual(summary.livenessCheck, { status: 'Approved', score: 0.98 });
+  assert.deepEqual(summary.amlScreening, { status: 'Approved', totalHits: 0 });
+  assert.deepEqual(summary.warnings, [
+    { feature: 'ID_VERIFICATION', risk: 'DOCUMENT_EXPIRED', severity: 'warning', description: 'Document expired' }
+  ]);
+  assert.equal(JSON.stringify(summary).includes('AB1234567'), false);
+  assert.equal(JSON.stringify(summary).includes('García'), false);
+});
+
+test('summarizeDiditDecision tolerates features that never ran', () => {
+  const summary = summarizeDiditDecision({ id_verifications: [{ status: 'Declined' }] });
+  assert.deepEqual(summary.idVerification, { status: 'Declined', documentType: undefined, issuingCountry: null });
+  assert.equal(summary.faceMatch, null);
+  assert.equal(summary.livenessCheck, null);
+  assert.equal(summary.amlScreening, null);
+  assert.deepEqual(summary.warnings, []);
 });

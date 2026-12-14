@@ -100,10 +100,53 @@ function normalizeDiditStatus(status) {
   }
 }
 
+// Reduces Didit's V3 decision object (id_verifications[], liveness_checks[],
+// face_matches[], aml_screenings[], each carrying its own warnings[]) to a
+// small, stable summary for the admin review UI. Deliberately leaves out
+// extracted PII (name, date of birth, document/personal numbers, address)
+// and the document/selfie image URLs: those URLs are presigned and expire
+// quickly, so persisting or displaying them later isn't reliable, and the
+// per-feature status/warnings/scores already answer "why did Didit decide
+// this" without holding onto more identity data than the app needs.
+function summarizeDiditDecision(decision) {
+  if (!decision || typeof decision !== 'object') return null;
+
+  const firstOf = (arr) => (Array.isArray(arr) && arr.length ? arr[0] : null);
+
+  const idVerification = firstOf(decision.id_verifications);
+  const faceMatch = firstOf(decision.face_matches);
+  const livenessCheck = firstOf(decision.liveness_checks);
+  const amlScreening = firstOf(decision.aml_screenings);
+
+  const warnings = [idVerification, faceMatch, livenessCheck, amlScreening]
+    .flatMap((feature) => (Array.isArray(feature?.warnings) ? feature.warnings : []))
+    .map((warning) => ({
+      feature: warning.feature,
+      risk: warning.risk,
+      severity: warning.log_type,
+      description: warning.short_description
+    }));
+
+  return {
+    idVerification: idVerification
+      ? {
+          status: idVerification.status,
+          documentType: idVerification.document_type,
+          issuingCountry: idVerification.issuing_state_name || idVerification.issuing_state || null
+        }
+      : null,
+    faceMatch: faceMatch ? { status: faceMatch.status, score: faceMatch.score ?? null } : null,
+    livenessCheck: livenessCheck ? { status: livenessCheck.status, score: livenessCheck.score ?? null } : null,
+    amlScreening: amlScreening ? { status: amlScreening.status, totalHits: amlScreening.total_hits ?? null } : null,
+    warnings
+  };
+}
+
 module.exports = {
   createDiditSession,
   getDiditDecision,
   verifyDiditWebhook,
   normalizeDiditStatus,
+  summarizeDiditDecision,
   DIDIT_WORKFLOW_ID
 };
