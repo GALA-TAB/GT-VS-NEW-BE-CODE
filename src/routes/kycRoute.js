@@ -4,6 +4,7 @@ const {
   getVendorVerificationStatus,
   getVendorAllDocuments,
   getPendingDocumentRequests,
+  getVerifiedDocumentsList,
   startDiditSession,
   getDiditStatus,
   handleDiditWebhook
@@ -30,6 +31,9 @@ router.post('/didit/webhook', handleDiditWebhook);
 
 router.get('/verification-status', requireAuth, restrictTo(["vendor"]), getVendorVerificationStatus);
 router.get('/pending-document-requests', requireAuth, restrictTo(["admin"]), getPendingDocumentRequests);
+// Every vendor with at least one submitted document (identification, business
+// certificate, or EIN letter) — backs the admin "Verified Documents" tab.
+router.get('/verified-documents', requireAuth, restrictTo(["admin"]), getVerifiedDocumentsList);
 router.get('/vendor-documents/:vendorId', requireAuth, restrictTo(["admin"]), getVendorAllDocuments);
 router.get('/',  getallvendor);
 
