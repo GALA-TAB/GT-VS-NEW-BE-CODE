@@ -526,7 +526,9 @@ const getCustomerVerifiedDocumentsList = catchAsync(async (req, res) => {
   const withDateFilter = (match) => (Object.keys(dateRange).length ? { ...match, createdAt: dateRange } : match);
 
   const [identities, licenses] = await Promise.all([
-    DiditVerification.find(withDateFilter({})).select('userId status createdAt').lean(),
+    DiditVerification.find(withDateFilter({}))
+      .select('userId status sessionId decision createdAt updatedAt lastWebhookAt')
+      .lean(),
     CustomerLicenseVerification.find(withDateFilter({})).select('userId frontImageUrl backImageUrl acknowledgedAt createdAt').lean()
   ]);
 
@@ -545,7 +547,19 @@ const getCustomerVerifiedDocumentsList = catchAsync(async (req, res) => {
 
   identities.forEach((doc) => {
     const entry = entryFor(doc.userId);
-    entry.identification = { status: normalizeDiditStatus(doc.status), diditStatus: doc.status };
+    // Mirrors getVendorAllDocuments's identification shape (session id,
+    // timestamps, and the per-feature decision breakdown) so the admin
+    // customer view can show the same Didit detail the vendor one does,
+    // instead of just the bare approved/rejected status.
+    entry.identification = {
+      status: normalizeDiditStatus(doc.status),
+      diditStatus: doc.status,
+      sessionId: doc.sessionId,
+      createdAt: doc.createdAt,
+      updatedAt: doc.updatedAt,
+      lastWebhookAt: doc.lastWebhookAt,
+      decision: summarizeDiditDecision(doc.decision)
+    };
     trackEarliestDate(entry, doc.createdAt);
   });
   licenses.forEach((doc) => {
