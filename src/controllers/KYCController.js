@@ -1,134 +1,176 @@
-const QRCode = require('qrcode');
 const catchAsync = require('../utils/catchAsync');
-const KYCSesssion = require('../models/KYCSesson');
-const { generateOTP } = require('./authController');
 const KYCDocument = require('../models/KYCDocument');
+const DiditVerification = require('../models/DiditVerification');
 const BusinessCertificate = require('../models/BusinessCertificate');
 const TaxForum = require('../models/TaxForum');
 const AppError = require('../utils/appError');
-const { kycUploadSchema, approveRejectDocValidation } = require('../utils/joi/KYCValidation');
-const { uploadVeriff } = require('../utils/veriff');
+const {
+  createDiditSession,
+  verifyDiditWebhook,
+  normalizeDiditStatus
+} = require('../utils/didit');
 const Vendor = require('../models/users/Vendor');
 const User = require('../models/users/User');
 const sendNotification = require('../utils/storeNotification');
 
 // Helper: check if all 3 doc types are approved and auto-verify vendor
 const checkAndAutoVerifyVendor = async (vendorId) => {
-  const [kyc, cert, ein] = await Promise.all([
-    KYCDocument.findOne({ userId: vendorId }),
+  const [identity, cert, ein] = await Promise.all([
+    DiditVerification.findOne({ userId: vendorId }),
     BusinessCertificate.findOne({ vendorId, isDeleted: false }),
     TaxForum.findOne({ vendorId, isDeleted: false })
   ]);
-  const allApproved = kyc?.status === 'approved' && cert?.status === 'approved' && ein?.status === 'approved';
+  const allApproved = identity?.status === 'Approved' && cert?.status === 'approved' && ein?.status === 'approved';
   if (allApproved) {
     await Vendor.findByIdAndUpdate(vendorId, { isVerified: true });
     await sendNotification({
       userId: vendorId,
       title: 'Verification Complete',
       message: 'Congratulations! All your documents have been verified. Your account is now fully verified.',
-      type: 'alert',
+      type: 'alert'
     });
   } else {
     await Vendor.findByIdAndUpdate(vendorId, { isVerified: false });
   }
 };
 
-const initiateKyc = catchAsync(async (req, res, next) => {
-  try {
-    const userId = req.user._id;
+// Callbacks are restricted to our own app/site so a webhook replay or a
+// crafted request body can't redirect a user's browser somewhere else.
+const isAllowedDiditCallback = (callback) => {
+  if (!callback || typeof callback !== 'string') return false;
+  const allowed = (process.env.DIDIT_ALLOWED_CALLBACKS || '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  return allowed.some((prefix) => callback.startsWith(prefix));
+};
 
-    const { expires, hash: sessionToken } = generateOTP(6, 30); // Generate unique session token with 30 minute expiry
+// Starts (or resumes) a hosted Didit identity-verification session for the
+// signed-in user. Available to any role — identity verification is optional
+// for customers and required as part of vendor onboarding.
+const startDiditSession = catchAsync(async (req, res, next) => {
+  const userId = req.user._id;
+  const callback = req.body?.callback || `${process.env.FRONTEND_URL}/account/verification`;
 
-    // Saving session in DB
-    await KYCSesssion.create({
+  if (!isAllowedDiditCallback(callback)) {
+    return next(new AppError('Callback URL is not allowed', 400, { callback: 'Callback URL is not allowed' }));
+  }
+
+  const session = await createDiditSession({ userId, callback });
+
+  await DiditVerification.findOneAndUpdate(
+    { userId },
+    {
       userId,
-      sessionToken,
-      expiresAt: expires
-    });
+      sessionId: session.session_id,
+      sessionToken: session.session_token,
+      workflowId: session.workflow_id,
+      status: session.status || 'Not Started'
+    },
+    { upsert: true, new: true, setDefaultsOnInsert: true }
+  );
 
-    const qrCodeURL = `${process.env.FRONTEND_URL}/vendor-dashboard/verify-stepper?session=${sessionToken}`;
-    const qrCodeImage = await QRCode.toDataURL(qrCodeURL); // Generate QR code
-
-    return res.status(200).json({ success: true, sessionToken, qrCode: qrCodeImage, Url: qrCodeURL });
-  } catch (error) {
-    return next(new AppError('Session initiation error', 400, { error: error.message }));
-  }
+  return res.status(200).json({
+    success: true,
+    url: session.url,
+    sessionId: session.session_id,
+    status: session.status
+  });
 });
 
-const uploadKyc = catchAsync(async (req, res, next) => {
-  try {
-    const { sessionToken, documentType, frontImage, backImage, selfieImage, country } = req.body;
-
-    const { error } = kycUploadSchema.validate(req.body, {
-      abortEarly: false
-    });
-
-    if (error) {
-      const errorFields = error.details.reduce((acc, err) => {
-        acc[err.context.key] = err.message.replace(/['"]/g, '');
-        return acc;
-      }, {});
-      return next(new AppError('Validation failed', 400, { errorFields }));
-    }
-
-    // Validate the session token
-    const session = await KYCSesssion.findOne({ sessionToken });
-    if (!session) {
-      return next(
-        new AppError('Invalid or expired session token', 400, {
-          session: 'Invalid or expired session token'
-        })
-      );
-    }
-
-    // Update or create KYC document
-    const kyc = await KYCDocument.findOneAndUpdate(
-      { userId: session.userId },
-      {
-        userId: session.userId,
-        sessionToken,
-        documentType,
-        frontImageUrl: frontImage,
-        backImageUrl: backImage,
-        selfieImageUrl: selfieImage,
-        country,
-        status: 'inprogress'
-      },
-      { new: true, upsert: true, runValidators: true }
-    );
-
-    // Proceed with Veriff upload
-    await uploadVeriff({
-      ...req.body,
-      kycId: kyc._id,
-      ...req?.user?.toObject()
-    });
-
-    // Mark session as completed
-    await KYCSesssion.deleteOne({ sessionToken });
-
-    res.locals.dataId = kyc._id; // Store the KYC document ID for logging
-    return res.status(200).json({ success: true, message: 'Documents uploaded successfully' });
-
-  } catch (error) {
-    return next(new AppError('Uploading docs failed', 400, { docs: error.message }));
+// Current Didit verification status for the signed-in user.
+const getDiditStatus = catchAsync(async (req, res) => {
+  const userId = req.user._id;
+  const record = await DiditVerification.findOne({ userId });
+  if (!record) {
+    return res.status(200).json({ success: true, data: null });
   }
+  return res.status(200).json({
+    success: true,
+    data: {
+      status: record.status,
+      normalizedStatus: normalizeDiditStatus(record.status),
+      sessionId: record.sessionId,
+      updatedAt: record.updatedAt
+    }
+  });
 });
 
-const getallPendingKYC = catchAsync(async (req, res, next) => {
-  try {
-    const pendingDocs = await KYCDocument.find({ status: 'pending' }).populate(
-      'userId',
-      'firstName lastName email'
-    );
-    return res.status(200).json({ success: true, data: pendingDocs });
-  } catch (error) {
-    return next(
-      new AppError('Error fetching pending KYC requests', 400, {
-        error: error.message
-      })
-    );
+const DIDIT_STATUS_NOTIFICATION_MESSAGES = {
+  Approved: 'Your identity has been verified.',
+  Declined: 'Your identity verification was declined.',
+  'In Review': 'Your identity verification is under manual review.'
+};
+
+// Receives Didit's `status.updated` webhook. Authenticated purely by the
+// HMAC signature (never a user session), so this route sits outside
+// requireAuth and takes the raw request body (see configMiddlewares.js).
+const handleDiditWebhook = catchAsync(async (req, res) => {
+  const signature = req.get('X-Signature');
+  const previousSignature = req.get('X-Signature-Previous');
+  const timestamp = req.get('X-Timestamp');
+  const rawBody = Buffer.isBuffer(req.body) ? req.body : null;
+
+  const isValid = verifyDiditWebhook({ rawBody, signature, previousSignature, timestamp });
+  if (!isValid) {
+    return res.status(401).json({ success: false, message: 'Invalid signature' });
   }
+
+  let payload;
+  try {
+    payload = JSON.parse(rawBody.toString('utf8'));
+  } catch (error) {
+    return res.status(400).json({ success: false, message: 'Invalid JSON payload' });
+  }
+
+  const { event_id: eventId, session_id: sessionId, status, vendor_data: vendorId, decision } = payload;
+
+  // No user to apply this to, or an event for a session we've since replaced
+  // with a newer one for the same user — acknowledge and drop it.
+  if (!vendorId) {
+    return res.status(200).json({ success: true });
+  }
+
+  const existing = await DiditVerification.findOne({ userId: vendorId });
+  if (existing?.lastEventId === eventId) {
+    return res.status(200).json({ success: true }); // duplicate delivery
+  }
+  if (existing?.sessionId && sessionId && existing.sessionId !== sessionId) {
+    return res.status(200).json({ success: true }); // event for a stale session
+  }
+
+  await DiditVerification.findOneAndUpdate(
+    { userId: vendorId },
+    {
+      userId: vendorId,
+      sessionId,
+      status,
+      ...(decision !== undefined ? { decision } : {}),
+      lastEventId: eventId,
+      lastWebhookAt: new Date()
+    },
+    { upsert: true, new: true }
+  );
+
+  const kycCompleted = status === 'Approved';
+  await User.findByIdAndUpdate(vendorId, { kycCompleted }).catch(() => {});
+
+  const vendor = await Vendor.findById(vendorId).catch(() => null);
+  if (vendor) {
+    await Vendor.findByIdAndUpdate(vendorId, { kycStatus: normalizeDiditStatus(status) ?? 'pending' }).catch(() => {});
+    await checkAndAutoVerifyVendor(vendorId).catch(() => {});
+  }
+
+  if (status === 'Approved' || status === 'Declined' || status === 'In Review') {
+    await sendNotification({
+      userId: vendorId,
+      title: 'Identity Verification Update',
+      message: DIDIT_STATUS_NOTIFICATION_MESSAGES[status],
+      type: 'alert'
+    }).catch(() => {});
+  }
+
+  return res.status(200).json({ success: true });
 });
 
 const getallvendor = catchAsync(async (req, res) => {
@@ -251,200 +293,11 @@ const getallvendor = catchAsync(async (req, res) => {
 });
 
 
-const approveRejectDocs = catchAsync(async (req, res, next) => {
-  const { documentId, status, rejectionReason } = req.body;
-
-  const { error } = approveRejectDocValidation.validate(req.body, {
-    abortEarly: false
-  });
-
-  if (error) {
-    const errorFields = error.details.reduce((acc, err) => {
-      acc[err.context.key] = err.message.replace(/['"]/g, '');
-      return acc;
-    }, {});
-
-    return next(new AppError('Validation failed', 400, { errorFields }));
-  }
-
-  try {
-    const kycDoc = await KYCDocument.findById(documentId);
-    if (!kycDoc) {
-      return next(
-        new AppError('KYC Document not found', 400, {
-          doc: 'KYC Document not found'
-        })
-      );
-    }
-
-    kycDoc.status = status;
-    if (status === 'rejected') {
-      kycDoc.rejectionReason = rejectionReason || 'No reason provided';
-    }
-    if (status === 'approved') {
-      kycDoc.approvedBy = req.user._id;
-      kycDoc.approvedAt = new Date();
-    }
-  const updatedVendor = await Vendor.findByIdAndUpdate(kycDoc?.userId,{
-            kycStatus:status,
-            kycCompleted:status==="approved"?true:false
-        },{new:true})
-        console.log("updatedVendor",updatedVendor);
-
-    await kycDoc.save();
-    await checkAndAutoVerifyVendor(kycDoc.userId);
-
-    // Send notification + email to vendor
-    const notifTitle = status === 'approved' ? 'Identification Approved' : 'Identification Rejected';
-    const notifMessage = status === 'approved'
-      ? 'Your Identification document has been approved by Gala Tab.'
-      : `Your Identification document has been rejected by Gala Tab. Reason: ${kycDoc.rejectionReason}`;
-    await sendNotification({
-      userId: kycDoc.userId,
-      title: notifTitle,
-      message: notifMessage,
-      type: 'alert',
-    });
-
-    return res.status(200).json({ success: true, message: `KYC ${status} successfully` });
-  } catch (err) {
-    return next(
-      new AppError('Error updating KYC status', 400, {
-        error: err.message
-      })
-    );
-  }
-});
-
-const updateKycStatus = catchAsync(async (req, res, next) => {
-  const { status, rejectionReason } = req.body;
-  const { documentId } = req.params;
-
-  if (!status) {
-    return next(new AppError('Status is required', 400, { status: 'Status is required' }));
-  }
-  const kycDoc = await KYCDocument.findById(documentId);
-  if (!kycDoc) {
-    return next(
-      new AppError('KYC Document not found', 400, {
-        doc: 'KYC Document not found'
-      })
-    );
-  }
-
-  kycDoc.status = status;
-  if (status === 'abandoned' && rejectionReason) {
-    kycDoc.rejectionReason = rejectionReason;
-  }
-  if (status === 'approved') {
-    kycDoc.approvedBy = req.user._id;
-    kycDoc.approvedAt = new Date();
-  }
-   const updatedVendor = await Vendor.findByIdAndUpdate(kycDoc?.userId,{
-            kycStatus:status,
-            kycCompleted:status==="approved"?true:false
-        },{new:true})
-  console.log("updatedVendor",updatedVendor);
-
-  res.locals.dataId = kycDoc._id;
-
-  await kycDoc.save();
-  await checkAndAutoVerifyVendor(kycDoc.userId);
-  return res.status(200).json({ success: true, message: `KYC ${status} successfully` });
-
-});
-
-const directUploadKyc = catchAsync(async (req, res, next) => {
-  const { frontImage, backImage, selfieImage } = req.body;
-  const userId = req.user._id;
-
-  if (!frontImage) {
-    return next(new AppError('Front image is required', 400, { frontImage: 'Front image is required' }));
-  }
-  if (!backImage) {
-    return next(new AppError('Back image is required', 400, { backImage: 'Back image is required' }));
-  }
-  if (!selfieImage) {
-    return next(new AppError('Selfie image is required', 400, { selfieImage: 'Selfie image is required' }));
-  }
-
-  // Check if vendor already has a KYC document - archive old one
-  const existing = await KYCDocument.findOne({ userId });
-
-  if (existing) {
-    existing.archivedDocuments.push({
-      frontImageUrl: existing.frontImageUrl,
-      backImageUrl: existing.backImageUrl,
-      selfieImageUrl: existing.selfieImageUrl,
-      documentType: existing.documentType,
-      status: existing.status,
-      archivedAt: new Date()
-    });
-    existing.frontImageUrl = frontImage;
-    existing.backImageUrl = backImage;
-    existing.selfieImageUrl = selfieImage;
-    existing.documentType = 'national_id';
-    existing.status = 'pending';
-    await existing.save();
-
-    // Notify admin about resubmitted identification
-    const admin = await User.findOne({ role: 'admin' });
-    if (admin) {
-      await sendNotification({
-        userId: admin._id,
-        title: 'Identification Resubmitted',
-        message: `${req.user.firstName} ${req.user.lastName} has resubmitted their identification documents for review.`,
-        type: 'alert',
-        fortype: 'new_venue',
-        permission: 'vendorManagement',
-        linkUrl: `/admin-dashboard/Verified-Documents-Details?vendorId=${userId}`
-      });
-    }
-
-    res.locals.dataId = existing._id;
-    return res.status(200).json({
-      status: 'success',
-      data: existing,
-      message: 'Identification resubmitted successfully. Previous documents have been archived.'
-    });
-  }
-
-  const kyc = await KYCDocument.create({
-    userId,
-    documentType: 'national_id',
-    frontImageUrl: frontImage,
-    backImageUrl: backImage,
-    selfieImageUrl: selfieImage,
-    status: 'pending'
-  });
-
-  // Notify admin about new identification submission
-  const admin = await User.findOne({ role: 'admin' });
-  if (admin) {
-    await sendNotification({
-      userId: admin._id,
-      title: 'New Identification Submitted',
-      message: `${req.user.firstName} ${req.user.lastName} has submitted identification documents for review.`,
-      type: 'alert',
-      fortype: 'new_venue',
-      permission: 'vendorManagement',
-      linkUrl: `/admin-dashboard/Verified-Documents-Details?vendorId=${userId}`
-    });
-  }
-
-  res.locals.dataId = kyc._id;
-  return res.status(200).json({
-    status: 'success',
-    data: kyc,
-    message: 'Identification submitted successfully'
-  });
-});
-
 const getVendorVerificationStatus = catchAsync(async (req, res, next) => {
   const userId = req.user._id;
 
-  const [kycDoc, businessCert, taxForum] = await Promise.all([
-    KYCDocument.findOne({ userId }).select('status frontImageUrl backImageUrl selfieImageUrl rejectionReason uploadedAt approvedBy approvedAt'),
+  const [identity, businessCert, taxForum] = await Promise.all([
+    DiditVerification.findOne({ userId }).select('status updatedAt'),
     BusinessCertificate.findOne({ vendorId: userId, isDeleted: false }).select('status documentUrl rejectionNote createdAt approvedBy approvedAt'),
     TaxForum.findOne({ vendorId: userId, isDeleted: false }).select('status taxDocument rejectionNote createdAt approvedBy approvedAt')
   ]);
@@ -452,13 +305,12 @@ const getVendorVerificationStatus = catchAsync(async (req, res, next) => {
   return res.status(200).json({
     status: 'success',
     data: {
-      identification: kycDoc ? {
-        status: kycDoc.status,
-        frontImageUrl: kycDoc.frontImageUrl,
-        backImageUrl: kycDoc.backImageUrl,
-        selfieImageUrl: kycDoc.selfieImageUrl,
-        rejectionReason: kycDoc.rejectionReason,
-        uploadedAt: kycDoc.uploadedAt
+      // Identification now comes from Didit's hosted flow: there are no
+      // uploaded images to review, just the status Didit's webhook reported.
+      identification: identity ? {
+        status: normalizeDiditStatus(identity.status),
+        diditStatus: identity.status,
+        uploadedAt: identity.updatedAt
       } : null,
       businessCertificate: businessCert ? {
         status: businessCert.status,
@@ -480,8 +332,8 @@ const getVendorVerificationStatus = catchAsync(async (req, res, next) => {
 const getVendorAllDocuments = catchAsync(async (req, res, next) => {
   const { vendorId } = req.params;
 
-  const [kycDoc, businessCert, taxForum, vendor] = await Promise.all([
-    KYCDocument.findOne({ userId: vendorId }).populate('approvedBy', 'firstName lastName email'),
+  const [identity, businessCert, taxForum, vendor] = await Promise.all([
+    DiditVerification.findOne({ userId: vendorId }),
     BusinessCertificate.findOne({ vendorId, isDeleted: false }).populate('approvedBy', 'firstName lastName email'),
     TaxForum.findOne({ vendorId, isDeleted: false }).populate('approvedBy', 'firstName lastName email'),
     Vendor.findById(vendorId).select('firstName lastName email contact profilePicture isVerified kycStatus businessCertificateStatus textForumStatus')
@@ -495,7 +347,14 @@ const getVendorAllDocuments = catchAsync(async (req, res, next) => {
     status: 'success',
     data: {
       vendor,
-      identification: kycDoc || null,
+      // Read-only: Didit's hosted flow decides this automatically, there is
+      // nothing left for an admin to approve or reject here.
+      identification: identity ? {
+        status: normalizeDiditStatus(identity.status),
+        diditStatus: identity.status,
+        sessionId: identity.sessionId,
+        updatedAt: identity.updatedAt
+      } : null,
       businessCertificate: businessCert || null,
       einConfirmation: taxForum || null
     }
@@ -508,12 +367,10 @@ const getPendingDocumentRequests = catchAsync(async (req, res, next) => {
   const limit = parseInt(req.query.limit) || 10;
   const search = req.query.search || '';
 
-  // Find all pending documents across 3 collections
-  const [pendingKyc, pendingBizCert, pendingTax] = await Promise.all([
-    KYCDocument.find({ status: 'pending' })
-      .populate('userId', 'firstName lastName email contact profilePicture')
-      .select('userId status uploadedAt')
-      .lean(),
+  // Identification is no longer here: Didit's hosted flow decides it
+  // automatically, so only Business Certificate and EIN Confirmation still
+  // need a manual admin review.
+  const [pendingBizCert, pendingTax] = await Promise.all([
     BusinessCertificate.find({ status: 'pending', isDeleted: false })
       .populate('vendorId', 'firstName lastName email contact profilePicture')
       .select('vendorId status createdAt')
@@ -543,7 +400,6 @@ const getPendingDocumentRequests = catchAsync(async (req, res, next) => {
     }
   };
 
-  addToMap(pendingKyc, 'Identification', 'userId', 'uploadedAt');
   addToMap(pendingBizCert, 'Business Certificate', 'vendorId', 'createdAt');
   addToMap(pendingTax, 'EIN Confirmation', 'vendorId', 'createdAt');
 
@@ -575,17 +431,14 @@ const getPendingDocumentRequests = catchAsync(async (req, res, next) => {
 });
 
 module.exports = {
-  initiateKyc,
-  uploadKyc,
-  getallPendingKYC,
-  approveRejectDocs,
   getallvendor,
-  updateKycStatus,
-  directUploadKyc,
   getVendorVerificationStatus,
   getVendorAllDocuments,
   checkAndAutoVerifyVendor,
-  getPendingDocumentRequests
+  getPendingDocumentRequests,
+  startDiditSession,
+  getDiditStatus,
+  handleDiditWebhook
 };
 
 
