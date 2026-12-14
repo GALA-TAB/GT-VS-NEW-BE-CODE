@@ -221,6 +221,26 @@ const handleDiditWebhook = catchAsync(async (req, res) => {
       message: DIDIT_STATUS_NOTIFICATION_MESSAGES[status],
       type: 'alert'
     }).catch(() => {});
+
+    // Admin was only ever told about business certificates/EIN letters;
+    // Didit's result landed silently since its webhook is the only place
+    // that learns about it. Surface it the same way those other documents
+    // notify the Vendor Management tab.
+    if (vendor) {
+      const admin = await User.findOne({ role: 'admin' }).catch(() => null);
+      if (admin) {
+        const vendorName = `${vendor.firstName || ''} ${vendor.lastName || ''}`.trim() || 'A vendor';
+        await sendNotification({
+          userId: admin._id,
+          title: 'Identity Verification Update',
+          message: `${vendorName}'s Didit identity verification is now ${status}.`,
+          type: 'alert',
+          fortype: 'new_venue',
+          permission: 'vendorManagement',
+          linkUrl: `/admin-dashboard/Verified-Documents-Details?vendorId=${vendorId}`
+        }).catch(() => {});
+      }
+    }
   }
 
   return res.status(200).json({ success: true });
