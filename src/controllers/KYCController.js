@@ -361,6 +361,95 @@ const getVendorAllDocuments = catchAsync(async (req, res, next) => {
   });
 });
 
+// Admin endpoint: every vendor who has submitted at least one verification
+// document (identification via Didit, business certificate, or EIN letter),
+// for the "Verified Documents" review tab. Identification is read-only here
+// since Didit's hosted flow decides it automatically.
+const getVerifiedDocumentsList = catchAsync(async (req, res) => {
+  const page = parseInt(req.query.page, 10) || 1;
+  const limit = parseInt(req.query.limit, 10) || 10;
+  const search = req.query.search?.trim() || '';
+
+  const dateRange = {};
+  if (req.query.startDate) dateRange.$gte = new Date(req.query.startDate);
+  if (req.query.endDate) {
+    const end = new Date(req.query.endDate);
+    end.setHours(23, 59, 59, 999);
+    dateRange.$lte = end;
+  }
+  const withDateFilter = (match) => (Object.keys(dateRange).length ? { ...match, createdAt: dateRange } : match);
+
+  const [identities, bizCerts, taxForums] = await Promise.all([
+    DiditVerification.find(withDateFilter({})).select('userId status createdAt').lean(),
+    BusinessCertificate.find(withDateFilter({ isDeleted: false })).select('vendorId status createdAt').lean(),
+    TaxForum.find(withDateFilter({ isDeleted: false })).select('vendorId status createdAt').lean()
+  ]);
+
+  // vendorId -> { identification, businessCertificate, einConfirmation, earliestDate }
+  const byVendor = {};
+  const entryFor = (vendorId) => {
+    const key = vendorId.toString();
+    if (!byVendor[key]) {
+      byVendor[key] = { vendorId: key, identification: null, businessCertificate: null, einConfirmation: null, earliestDate: null };
+    }
+    return byVendor[key];
+  };
+  const trackEarliestDate = (entry, date) => {
+    if (date && (!entry.earliestDate || date < entry.earliestDate)) entry.earliestDate = date;
+  };
+
+  identities.forEach((doc) => {
+    const entry = entryFor(doc.userId);
+    entry.identification = { status: normalizeDiditStatus(doc.status), diditStatus: doc.status };
+    trackEarliestDate(entry, doc.createdAt);
+  });
+  bizCerts.forEach((doc) => {
+    const entry = entryFor(doc.vendorId);
+    entry.businessCertificate = { status: doc.status };
+    trackEarliestDate(entry, doc.createdAt);
+  });
+  taxForums.forEach((doc) => {
+    const entry = entryFor(doc.vendorId);
+    entry.einConfirmation = { status: doc.status };
+    trackEarliestDate(entry, doc.createdAt);
+  });
+
+  const vendorIds = Object.keys(byVendor);
+  const vendors = await Vendor.find({ _id: { $in: vendorIds } })
+    .select('firstName lastName email contact profilePicture')
+    .lean();
+  const vendorById = vendors.reduce((acc, vendor) => {
+    acc[vendor._id.toString()] = vendor;
+    return acc;
+  }, {});
+
+  let results = Object.values(byVendor)
+    .map((entry) => ({ ...entry, user: vendorById[entry.vendorId] || null }))
+    .filter((entry) => entry.user);
+
+  if (search) {
+    const query = search.toLowerCase();
+    results = results.filter((entry) => {
+      const name = `${entry.user.firstName || ''} ${entry.user.lastName || ''}`.toLowerCase();
+      const email = (entry.user.email || '').toLowerCase();
+      return name.includes(query) || email.includes(query);
+    });
+  }
+
+  results.sort((a, b) => new Date(b.earliestDate) - new Date(a.earliestDate));
+
+  const total = results.length;
+  const paginated = results.slice((page - 1) * limit, page * limit);
+
+  return res.status(200).json({
+    status: 'success',
+    data: paginated,
+    totalVendorKYCDocuments: total,
+    totalPages: Math.ceil(total / limit),
+    currentPage: page
+  });
+});
+
 // Admin endpoint: get all vendors with any pending document (for New Requests tab)
 const getPendingDocumentRequests = catchAsync(async (req, res, next) => {
   const page = parseInt(req.query.page) || 1;
@@ -436,6 +525,7 @@ module.exports = {
   getVendorAllDocuments,
   checkAndAutoVerifyVendor,
   getPendingDocumentRequests,
+  getVerifiedDocumentsList,
   startDiditSession,
   getDiditStatus,
   handleDiditWebhook
