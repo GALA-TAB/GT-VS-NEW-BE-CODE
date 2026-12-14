@@ -3,6 +3,7 @@ const KYCDocument = require('../models/KYCDocument');
 const DiditVerification = require('../models/DiditVerification');
 const BusinessCertificate = require('../models/BusinessCertificate');
 const TaxForum = require('../models/TaxForum');
+const CustomerLicenseVerification = require('../models/CustomerLicenseVerification');
 const AppError = require('../utils/appError');
 const {
   createDiditSession,
@@ -10,6 +11,7 @@ const {
   normalizeDiditStatus,
   summarizeDiditDecision
 } = require('../utils/didit');
+const { isCustomerVerified } = require('../utils/customerVerification');
 const Vendor = require('../models/users/Vendor');
 const User = require('../models/users/User');
 const sendNotification = require('../utils/storeNotification');
@@ -93,6 +95,56 @@ const getDiditStatus = catchAsync(async (req, res) => {
       normalizedStatus: normalizeDiditStatus(record.status),
       sessionId: record.sessionId,
       updatedAt: record.updatedAt
+    }
+  });
+});
+
+// Second step of a customer's (non-vendor) identity verification: a driver's
+// license submission, only accepted once Didit has already approved them.
+// Auto-approved on submission — no pending/rejected state, no admin review.
+const submitDriverLicense = catchAsync(async (req, res, next) => {
+  const userId = req.user._id;
+  const { frontImageUrl, backImageUrl, acknowledged } = req.body || {};
+
+  if (!frontImageUrl || !backImageUrl) {
+    return next(new AppError("Front and back images of the driver's license are required", 400));
+  }
+  if (acknowledged !== true) {
+    return next(new AppError('You must acknowledge the statement before submitting', 400));
+  }
+
+  const identity = await DiditVerification.findOne({ userId });
+  if (identity?.status !== 'Approved') {
+    return next(new AppError('Complete identity verification with Didit before submitting your license', 400));
+  }
+
+  const license = await CustomerLicenseVerification.findOneAndUpdate(
+    { userId },
+    { userId, frontImageUrl, backImageUrl, acknowledgedAt: new Date() },
+    { upsert: true, new: true, setDefaultsOnInsert: true }
+  );
+
+  return res.status(200).json({ success: true, data: license });
+});
+
+// Combined status for the customer verification flow: Didit's result,
+// whether the driver's license step is done, and whether the two together
+// mean this customer is Verified.
+const getCustomerVerificationStatus = catchAsync(async (req, res) => {
+  const userId = req.user._id;
+  const [identity, license] = await Promise.all([
+    DiditVerification.findOne({ userId }),
+    CustomerLicenseVerification.findOne({ userId })
+  ]);
+
+  return res.status(200).json({
+    success: true,
+    data: {
+      didit: identity
+        ? { status: identity.status, normalizedStatus: normalizeDiditStatus(identity.status) }
+        : null,
+      driverLicense: license ? { submitted: true, acknowledgedAt: license.acknowledgedAt } : { submitted: false },
+      isVerified: isCustomerVerified({ diditStatus: identity?.status, hasLicense: !!license })
     }
   });
 });
@@ -532,6 +584,8 @@ module.exports = {
   getVerifiedDocumentsList,
   startDiditSession,
   getDiditStatus,
+  submitDriverLicense,
+  getCustomerVerificationStatus,
   handleDiditWebhook
 };
 

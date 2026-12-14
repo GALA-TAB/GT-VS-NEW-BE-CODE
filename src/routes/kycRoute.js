@@ -7,6 +7,8 @@ const {
   getVerifiedDocumentsList,
   startDiditSession,
   getDiditStatus,
+  submitDriverLicense,
+  getCustomerVerificationStatus,
   handleDiditWebhook
 } = require('../controllers/KYCController');
 const requireAuth = require('../middlewares/requireAuth');
@@ -28,6 +30,12 @@ router.post('/didit/session', requireAuth, startDiditSession);
 router.get('/didit/status', requireAuth, getDiditStatus);
 // Public: authenticated via the Didit webhook HMAC signature, not a user session.
 router.post('/didit/webhook', handleDiditWebhook);
+
+// Second step of a customer's identity verification: a driver's license
+// submission, only accepted once Didit has already approved them. See
+// submitDriverLicense for why this is auto-approved with no admin review.
+router.post('/driver-license', requireAuth, submitDriverLicense);
+router.get('/customer-verification-status', requireAuth, getCustomerVerificationStatus);
 
 router.get('/verification-status', requireAuth, restrictTo(["vendor"]), getVendorVerificationStatus);
 router.get('/pending-document-requests', requireAuth, restrictTo(["admin"]), getPendingDocumentRequests);
