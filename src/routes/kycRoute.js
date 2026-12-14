@@ -5,6 +5,7 @@ const {
   getVendorAllDocuments,
   getPendingDocumentRequests,
   getVerifiedDocumentsList,
+  getCustomerVerifiedDocumentsList,
   startDiditSession,
   getDiditStatus,
   submitDriverLicense,
@@ -42,6 +43,9 @@ router.get('/pending-document-requests', requireAuth, restrictTo(["admin"]), get
 // Every vendor with at least one submitted document (identification, business
 // certificate, or EIN letter) — backs the admin "Verified Documents" tab.
 router.get('/verified-documents', requireAuth, restrictTo(["admin"]), getVerifiedDocumentsList);
+// Customers only (never vendors) — a separate admin view, since this is a
+// different verification flow (Didit + driver's license, auto-approved).
+router.get('/customer-verified-documents', requireAuth, restrictTo(["admin"]), getCustomerVerifiedDocumentsList);
 router.get('/vendor-documents/:vendorId', requireAuth, restrictTo(["admin"]), getVendorAllDocuments);
 router.get('/',  getallvendor);
 
