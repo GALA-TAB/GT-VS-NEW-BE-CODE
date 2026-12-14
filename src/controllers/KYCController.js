@@ -7,7 +7,8 @@ const AppError = require('../utils/appError');
 const {
   createDiditSession,
   verifyDiditWebhook,
-  normalizeDiditStatus
+  normalizeDiditStatus,
+  summarizeDiditDecision
 } = require('../utils/didit');
 const Vendor = require('../models/users/Vendor');
 const User = require('../models/users/User');
@@ -353,7 +354,10 @@ const getVendorAllDocuments = catchAsync(async (req, res, next) => {
         status: normalizeDiditStatus(identity.status),
         diditStatus: identity.status,
         sessionId: identity.sessionId,
-        updatedAt: identity.updatedAt
+        createdAt: identity.createdAt,
+        updatedAt: identity.updatedAt,
+        lastWebhookAt: identity.lastWebhookAt,
+        decision: summarizeDiditDecision(identity.decision)
       } : null,
       businessCertificate: businessCert || null,
       einConfirmation: taxForum || null
