@@ -16,7 +16,7 @@ const {
 } = require('../utils/stripe-utils/connect-accounts.util');
 const Email = require('../utils/email');
 const User = require('../models/users/User');
-const KYCDocument = require('../models/KYCDocument');
+const DiditVerification = require('../models/DiditVerification');
 const BusinessCertificate = require('../models/BusinessCertificate');
 const { normalizeIsDeleted, withSoftDeleteFilter } = require('../utils/softDeleteFilter');
 const createLog = require('../utils/createLog');
@@ -2012,13 +2012,13 @@ const getServiceListingLanding = catchAsync(async (req, res, next) => {
   }
 
   // Vendor verification badge — same rule as servicelistingFormat (all 3 docs approved)
-  const [kycDoc, bizCert] = await Promise.all([
-    KYCDocument.findOne({ userId: serviceListing.vendorId._id }).select('status').lean(),
+  const [identity, bizCert] = await Promise.all([
+    DiditVerification.findOne({ userId: serviceListing.vendorId._id }).select('status').lean(),
     BusinessCertificate.findOne({ vendorId: serviceListing.vendorId._id }).select('status').lean()
   ]);
   const vendorObj = serviceListing.vendorId.toObject();
   const badgeStatus =
-    kycDoc?.status === 'approved' &&
+    identity?.status === 'Approved' &&
     vendorObj.textForumStatus === 'approved' &&
     bizCert?.status === 'approved'
       ? 'approved'

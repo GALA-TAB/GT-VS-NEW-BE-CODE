@@ -34,7 +34,11 @@ module.exports = (app) => {
   
   // Raw body parser for file uploads (PUT requests with binary data)
   app.use('/api/upload/chunk', express.raw({ type: '*/*', limit: '100mb' }));
-  
+
+  // Raw body parser for the Didit webhook: signature verification needs the
+  // exact bytes Didit signed, before JSON re-encoding.
+  app.use('/api/kycRoute/didit/webhook', express.raw({ type: '*/*' }));
+
   // JSON parser for regular API requests
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ limit: '50mb', extended: true }));

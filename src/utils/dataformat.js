@@ -28,15 +28,15 @@ const servicelistingFormat = [
   },
   {
     $lookup: {
-      from: 'kycdocuments',
+      from: 'diditverifications',
       localField: 'vendorId._id',
       foreignField: 'userId',
-      as: 'kycDocument'
+      as: 'identityVerification'
     }
   },
   {
     $unwind: {
-      path: '$kycDocument',
+      path: '$identityVerification',
       preserveNullAndEmptyArrays: true
     }
   },
@@ -375,7 +375,8 @@ const servicelistingFormat = [
           $cond: [
             {
               $and: [
-                { $eq: ['$kycDocument.status', 'approved'] },
+                // Didit's exact status strings are case-sensitive ("Approved", not "approved").
+                { $eq: ['$identityVerification.status', 'Approved'] },
                 { $eq: ['$vendorId.textForumStatus', 'approved'] },
                 { $eq: ['$businessCertificate.status', 'approved'] }
               ]

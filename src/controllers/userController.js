@@ -697,10 +697,10 @@ const getMe = catchAsync(async (req, res, next) => {
       }
     },
     { $unwind: { path: '$taxforums', preserveNullAndEmptyArrays: true } },
-    // KYC lookup
+    // Identity verification lookup (Didit)
     {
       $lookup: {
-        from: 'kycdocuments',
+        from: 'diditverifications',
         localField: '_id',
         foreignField: 'userId',
         as: 'kyc'
