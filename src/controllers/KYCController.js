@@ -3,6 +3,7 @@ const KYCDocument = require('../models/KYCDocument');
 const DiditVerification = require('../models/DiditVerification');
 const BusinessCertificate = require('../models/BusinessCertificate');
 const TaxForum = require('../models/TaxForum');
+const CustomerLicenseVerification = require('../models/CustomerLicenseVerification');
 const AppError = require('../utils/appError');
 const {
   createDiditSession,
@@ -10,6 +11,7 @@ const {
   normalizeDiditStatus,
   summarizeDiditDecision
 } = require('../utils/didit');
+const { isCustomerVerified } = require('../utils/customerVerification');
 const Vendor = require('../models/users/Vendor');
 const User = require('../models/users/User');
 const sendNotification = require('../utils/storeNotification');
@@ -93,6 +95,56 @@ const getDiditStatus = catchAsync(async (req, res) => {
       normalizedStatus: normalizeDiditStatus(record.status),
       sessionId: record.sessionId,
       updatedAt: record.updatedAt
+    }
+  });
+});
+
+// Second step of a customer's (non-vendor) identity verification: a driver's
+// license submission, only accepted once Didit has already approved them.
+// Auto-approved on submission — no pending/rejected state, no admin review.
+const submitDriverLicense = catchAsync(async (req, res, next) => {
+  const userId = req.user._id;
+  const { frontImageUrl, backImageUrl, acknowledged } = req.body || {};
+
+  if (!frontImageUrl || !backImageUrl) {
+    return next(new AppError("Front and back images of the driver's license are required", 400));
+  }
+  if (acknowledged !== true) {
+    return next(new AppError('You must acknowledge the statement before submitting', 400));
+  }
+
+  const identity = await DiditVerification.findOne({ userId });
+  if (identity?.status !== 'Approved') {
+    return next(new AppError('Complete identity verification with Didit before submitting your license', 400));
+  }
+
+  const license = await CustomerLicenseVerification.findOneAndUpdate(
+    { userId },
+    { userId, frontImageUrl, backImageUrl, acknowledgedAt: new Date() },
+    { upsert: true, new: true, setDefaultsOnInsert: true }
+  );
+
+  return res.status(200).json({ success: true, data: license });
+});
+
+// Combined status for the customer verification flow: Didit's result,
+// whether the driver's license step is done, and whether the two together
+// mean this customer is Verified.
+const getCustomerVerificationStatus = catchAsync(async (req, res) => {
+  const userId = req.user._id;
+  const [identity, license] = await Promise.all([
+    DiditVerification.findOne({ userId }),
+    CustomerLicenseVerification.findOne({ userId })
+  ]);
+
+  return res.status(200).json({
+    success: true,
+    data: {
+      didit: identity
+        ? { status: identity.status, normalizedStatus: normalizeDiditStatus(identity.status) }
+        : null,
+      driverLicense: license ? { submitted: true, acknowledgedAt: license.acknowledgedAt } : { submitted: false },
+      isVerified: isCustomerVerified({ diditStatus: identity?.status, hasLicense: !!license })
     }
   });
 });
@@ -454,6 +506,101 @@ const getVerifiedDocumentsList = catchAsync(async (req, res) => {
   });
 });
 
+// Admin endpoint: every customer (never vendors) who has an identity
+// verification record and/or a driver's license submission — a separate,
+// customer-only view from getVerifiedDocumentsList above, which is
+// vendor-only. Driver's license images are our own upload URLs (not
+// Didit's presigned ones), so they're safe to return and link directly.
+const getCustomerVerifiedDocumentsList = catchAsync(async (req, res) => {
+  const page = parseInt(req.query.page, 10) || 1;
+  const limit = parseInt(req.query.limit, 10) || 10;
+  const search = req.query.search?.trim() || '';
+
+  const dateRange = {};
+  if (req.query.startDate) dateRange.$gte = new Date(req.query.startDate);
+  if (req.query.endDate) {
+    const end = new Date(req.query.endDate);
+    end.setHours(23, 59, 59, 999);
+    dateRange.$lte = end;
+  }
+  const withDateFilter = (match) => (Object.keys(dateRange).length ? { ...match, createdAt: dateRange } : match);
+
+  const [identities, licenses] = await Promise.all([
+    DiditVerification.find(withDateFilter({})).select('userId status createdAt').lean(),
+    CustomerLicenseVerification.find(withDateFilter({})).select('userId frontImageUrl backImageUrl acknowledgedAt createdAt').lean()
+  ]);
+
+  // userId -> { identification, driverLicense, earliestDate }
+  const byUser = {};
+  const entryFor = (userId) => {
+    const key = userId.toString();
+    if (!byUser[key]) {
+      byUser[key] = { userId: key, identification: null, driverLicense: null, earliestDate: null };
+    }
+    return byUser[key];
+  };
+  const trackEarliestDate = (entry, date) => {
+    if (date && (!entry.earliestDate || date < entry.earliestDate)) entry.earliestDate = date;
+  };
+
+  identities.forEach((doc) => {
+    const entry = entryFor(doc.userId);
+    entry.identification = { status: normalizeDiditStatus(doc.status), diditStatus: doc.status };
+    trackEarliestDate(entry, doc.createdAt);
+  });
+  licenses.forEach((doc) => {
+    const entry = entryFor(doc.userId);
+    entry.driverLicense = {
+      submitted: true,
+      frontImageUrl: doc.frontImageUrl,
+      backImageUrl: doc.backImageUrl,
+      acknowledgedAt: doc.acknowledgedAt
+    };
+    trackEarliestDate(entry, doc.createdAt);
+  });
+
+  const userIds = Object.keys(byUser);
+  // role: 'customer' is what actually excludes vendors (and admins) from
+  // this list, since DiditVerification is shared across every role.
+  const users = await User.find({ _id: { $in: userIds }, role: 'customer' })
+    .select('firstName lastName email profilePicture')
+    .lean();
+  const userById = users.reduce((acc, user) => {
+    acc[user._id.toString()] = user;
+    return acc;
+  }, {});
+
+  let results = Object.values(byUser)
+    .map((entry) => ({
+      ...entry,
+      user: userById[entry.userId] || null,
+      isVerified: isCustomerVerified({ diditStatus: entry.identification?.diditStatus, hasLicense: !!entry.driverLicense })
+    }))
+    .filter((entry) => entry.user);
+
+  if (search) {
+    const query = search.toLowerCase();
+    results = results.filter((entry) => {
+      const name = `${entry.user.firstName || ''} ${entry.user.lastName || ''}`.toLowerCase();
+      const email = (entry.user.email || '').toLowerCase();
+      return name.includes(query) || email.includes(query);
+    });
+  }
+
+  results.sort((a, b) => new Date(b.earliestDate) - new Date(a.earliestDate));
+
+  const total = results.length;
+  const paginated = results.slice((page - 1) * limit, page * limit);
+
+  return res.status(200).json({
+    status: 'success',
+    data: paginated,
+    total,
+    totalPages: Math.ceil(total / limit),
+    currentPage: page
+  });
+});
+
 // Admin endpoint: get all vendors with any pending document (for New Requests tab)
 const getPendingDocumentRequests = catchAsync(async (req, res, next) => {
   const page = parseInt(req.query.page) || 1;
@@ -530,8 +677,11 @@ module.exports = {
   checkAndAutoVerifyVendor,
   getPendingDocumentRequests,
   getVerifiedDocumentsList,
+  getCustomerVerifiedDocumentsList,
   startDiditSession,
   getDiditStatus,
+  submitDriverLicense,
+  getCustomerVerificationStatus,
   handleDiditWebhook
 };
 

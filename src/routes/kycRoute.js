@@ -5,8 +5,11 @@ const {
   getVendorAllDocuments,
   getPendingDocumentRequests,
   getVerifiedDocumentsList,
+  getCustomerVerifiedDocumentsList,
   startDiditSession,
   getDiditStatus,
+  submitDriverLicense,
+  getCustomerVerificationStatus,
   handleDiditWebhook
 } = require('../controllers/KYCController');
 const requireAuth = require('../middlewares/requireAuth');
@@ -29,11 +32,20 @@ router.get('/didit/status', requireAuth, getDiditStatus);
 // Public: authenticated via the Didit webhook HMAC signature, not a user session.
 router.post('/didit/webhook', handleDiditWebhook);
 
+// Second step of a customer's identity verification: a driver's license
+// submission, only accepted once Didit has already approved them. See
+// submitDriverLicense for why this is auto-approved with no admin review.
+router.post('/driver-license', requireAuth, submitDriverLicense);
+router.get('/customer-verification-status', requireAuth, getCustomerVerificationStatus);
+
 router.get('/verification-status', requireAuth, restrictTo(["vendor"]), getVendorVerificationStatus);
 router.get('/pending-document-requests', requireAuth, restrictTo(["admin"]), getPendingDocumentRequests);
 // Every vendor with at least one submitted document (identification, business
 // certificate, or EIN letter) — backs the admin "Verified Documents" tab.
 router.get('/verified-documents', requireAuth, restrictTo(["admin"]), getVerifiedDocumentsList);
+// Customers only (never vendors) — a separate admin view, since this is a
+// different verification flow (Didit + driver's license, auto-approved).
+router.get('/customer-verified-documents', requireAuth, restrictTo(["admin"]), getCustomerVerifiedDocumentsList);
 router.get('/vendor-documents/:vendorId', requireAuth, restrictTo(["admin"]), getVendorAllDocuments);
 router.get('/',  getallvendor);
 
