@@ -121,6 +121,10 @@ const BookingSchema = new Schema(
       enum: ['pending', 'booked', 'canceled', 'completed', 'rejected'],
       default: 'pending'
     },
+    googleCalendarEventId: {
+      type: String,
+      default: null
+    },
     isDeleted: {
       type: Boolean,
       default: false

@@ -5,6 +5,19 @@ const sendEmail = require("../utils/email")
 const AppError = require("../utils/appError")
 const User = require("../models/users/User")
 const { createUserOAuthClient } = require("./googleOAuthController")
+const sendNotification = require("../utils/storeNotification")
+
+const VENDOR_CALENDAR_LINK = "/vendor-dashboard/calendar"
+
+const notifyVendorCalendar = (userId, title, message) =>
+  sendNotification({
+    userId,
+    title,
+    message,
+    type: "calendar",
+    linkUrl: VENDOR_CALENDAR_LINK,
+    email: false
+  })
 
 const path = require("path")
 const serviceAccount = path.join(
@@ -275,6 +288,7 @@ const createVendorEvent = catchAsync(async (req, res, next) => {
         timeZone:  "UTC"
       },
       attendees: attendees.map(email => ({ email })),
+      extendedProperties: { private: { galaTab: "vendor" } },
       conferenceData: {
         createRequest: {
           requestId: `req-${Date.now()}`,
@@ -292,6 +306,12 @@ const createVendorEvent = catchAsync(async (req, res, next) => {
     const meetLink = response.data.conferenceData?.entryPoints?.find(
       entry => entry.entryPointType === "video"
     )?.uri
+
+    await notifyVendorCalendar(
+      userId,
+      "Calendar event added",
+      `"${summary}" was added to your calendar for ${moment.utc(startDateTime).format("MMM D, YYYY h:mm A")} UTC.`
+    )
 
     res.status(201).json({
       status: "success",
@@ -323,7 +343,7 @@ const createVendorEvent = catchAsync(async (req, res, next) => {
 // Update event in vendor's calendar
 const updateVendorEvent = catchAsync(async (req, res, next) => {
   try {
-    const { userId } = req.user
+    const { id: userId } = req.user
     const { eventId } = req.params
     const updateData = req.body
 
@@ -366,6 +386,12 @@ const updateVendorEvent = catchAsync(async (req, res, next) => {
       resource: updatedEvent
     })
 
+    await notifyVendorCalendar(
+      userId,
+      "Calendar event updated",
+      `"${response.data.summary || "Untitled event"}" was updated on your calendar.`
+    )
+
     res.status(200).json({
       status: "success",
       data: {
@@ -406,10 +432,20 @@ const deleteVendorEvent = catchAsync(async (req, res, next) => {
     const userOAuthClient = await createUserOAuthClient(userId)
     const calendar = google.calendar({ version: "v3", auth: userOAuthClient })
 
+    const existingEvent = await calendar.events
+      .get({ calendarId: "primary", eventId })
+      .catch(() => null)
+
     await calendar.events.delete({
       calendarId: "primary",
       eventId: eventId
     })
+
+    await notifyVendorCalendar(
+      userId,
+      "Calendar event removed",
+      `"${existingEvent?.data?.summary || "An event"}" was removed from your calendar.`
+    )
 
     res.status(200).json({
       status: "success",
@@ -439,7 +475,7 @@ const deleteVendorEvent = catchAsync(async (req, res, next) => {
 
 // Schedule meeting in vendor's calendar
 const scheduleVendorMeeting = catchAsync(async (req, res, next) => {
-  const { userId } = req.user
+  const { id: userId } = req.user
   const { customerEmail, selectedDate, selectedTime, timeZone, summary, description } = req.body
 
   if (!customerEmail || !selectedDate || !selectedTime || !timeZone) {
@@ -470,6 +506,7 @@ const scheduleVendorMeeting = catchAsync(async (req, res, next) => {
         timeZone: timeZone
       },
       attendees: [{ email: customerEmail }],
+      extendedProperties: { private: { galaTab: "vendor" } },
       conferenceData: {
         createRequest: {
           requestId: `req-${Date.now()}`,
@@ -502,6 +539,19 @@ const scheduleVendorMeeting = catchAsync(async (req, res, next) => {
       if (vendorUser) {
         await new sendEmail(vendorUser.email, "", meetLink).sendMeetingLink(meetingData)
       }
+    }
+
+    const when = `${meetingData.date} ${meetingData.time}`
+    await notifyVendorCalendar(userId, "Meeting scheduled", `Meeting with ${customerEmail} scheduled for ${when}.`)
+    const customer = await User.findOne({ email: customerEmail }).select("_id")
+    if (customer) {
+      await sendNotification({
+        userId: customer._id,
+        title: "Meeting scheduled",
+        message: `Your vendor scheduled a meeting with you for ${when} (${timeZone}).`,
+        type: "calendar",
+        email: false
+      })
     }
 
     res.status(201).json({

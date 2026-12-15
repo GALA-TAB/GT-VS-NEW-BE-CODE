@@ -10,7 +10,7 @@ const sendEmail = async (user, title, message) => {
   await emailInstance.sendTextEmail(title, message, { attachment: null });
 };
 
-const sendNotification = async ({ userId, title, message, type, fortype, permission: tab, linkUrl }) => {
+const sendNotification = async ({ userId, title, message, type, fortype, permission: tab, linkUrl, email = true }) => {
   console.log('Sending notification:', { userId, title, message, type, fortype, tab, linkUrl });
   try {
     const io = getIO();
@@ -113,10 +113,12 @@ const sendNotification = async ({ userId, title, message, type, fortype, permiss
     }
 
     // Send email last — failure must not block notification delivery
-    try {
-      await sendEmail(user, title, message);
-    } catch (emailErr) {
-      console.error('Email send failed (notification still saved):', emailErr.message);
+    if (email) {
+      try {
+        await sendEmail(user, title, message);
+      } catch (emailErr) {
+        console.error('Email send failed (notification still saved):', emailErr.message);
+      }
     }
 
     // if (user.contact) {

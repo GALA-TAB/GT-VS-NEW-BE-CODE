@@ -187,6 +187,9 @@ const userSchema = new Schema(
       },
       connectedAt: {
         type: Date
+      },
+      lastPolledAt: {
+        type: Date
       }
     },
     profileCompleted: {

@@ -256,6 +256,11 @@ const handleCalendarOnlyCallback = catchAsync(async (req, res, next) => {
     })
 
     console.log('Calendar connected successfully for user:', userId)
+
+    // Backfill existing bookings into the newly connected calendar without delaying the redirect
+    require('../utils/calendarAutomation')
+      .syncBookingsToCalendar([userId])
+      .catch((err) => console.error('Initial booking calendar sync failed:', err.message))
     delete req.session.userId
     delete req.session.isCalendarOnly
 
