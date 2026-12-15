@@ -14,6 +14,7 @@ const { createStripeOnBoardingLink, createStripeExpressAccount, receiveAccount }
 const { maintoConnect } = require('../utils/stripe-utils/stripe-transfer.util');
 const { creditVendorWallet } = require('./walletController');
 const stripe = require('../config/stripe');
+const { getPaidBookingEntries } = require('../utils/customerPaymentHistory');
 const getAllpaymentsforVendor = catchAsync(async (req, res, next) => {
 
     const query = {
@@ -800,15 +801,20 @@ const getCustomerPayments = catchAsync(async (req, res, next) => {
     });
   }
 
-  const totalResult = await Payments.aggregate([...pipeline, { $count: 'total' }]);
-  const total = totalResult[0]?.total || 0;
-
-  const payments = await Payments.aggregate([
-    ...pipeline,
-    { $sort: { createdAt: -1 } },
-    { $skip: skip },
-    { $limit: limit }
+  const [escrowPayments, paidBookingEntries] = await Promise.all([
+    Payments.aggregate(pipeline),
+    getPaidBookingEntries({
+      userId,
+      escrowStatus: req.query.escrowStatus,
+      search: req.query.search
+    })
   ]);
+
+  const allPayments = [...escrowPayments, ...paidBookingEntries].sort(
+    (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
+  );
+  const total = allPayments.length;
+  const payments = allPayments.slice(skip, skip + limit);
 
   res.status(200).json({
     status: 'success',

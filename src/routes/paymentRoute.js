@@ -17,7 +17,7 @@ const router = express.Router();
 
 // ── Existing routes ──────────────────────────────────────────────────────────
 router.route('/').get(requireAuth, restrictTo(['admin']), getAllPayments);
-router.route('/customer').get(requireAuth, restrictTo(['user']), getCustomerPayments);
+router.route('/customer').get(requireAuth, restrictTo(['customer']), getCustomerPayments);
 router.route('/vendor').get(requireAuth, restrictTo(['admin', 'vendor']), getAllpaymentsforVendor).post(requireAuth, restrictTo(['admin']), vendorPayout);
 router.route('/:bookingId').get(requireAuth, restrictTo(['admin', 'vendor']), getsinglecompletedbooking);
 
@@ -26,7 +26,7 @@ router.route('/:bookingId').get(requireAuth, restrictTo(['admin', 'vendor']), ge
 router.get('/escrow/:bookingId', requireAuth, getEscrowStatus);
 
 // POST /api/payment/dispute/:bookingId          → customer files dispute (within 72h)
-router.post('/dispute/:bookingId', requireAuth, restrictTo(['user']), fileDispute);
+router.post('/dispute/:bookingId', requireAuth, restrictTo(['customer']), fileDispute);
 
 // POST /api/payment/dispute/:bookingId/resolve  → admin resolves dispute
 router.post('/dispute/:bookingId/resolve', requireAuth, restrictTo(['admin']), resolveDispute);
