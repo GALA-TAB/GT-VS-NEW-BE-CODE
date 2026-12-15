@@ -6,6 +6,7 @@ const {
   getPendingDocumentRequests,
   getVerifiedDocumentsList,
   getCustomerVerifiedDocumentsList,
+  getCustomerDocuments,
   startDiditSession,
   getDiditStatus,
   submitDriverLicense,
@@ -46,6 +47,9 @@ router.get('/verified-documents', requireAuth, restrictTo(["admin"]), getVerifie
 // Customers only (never vendors) — a separate admin view, since this is a
 // different verification flow (Didit + driver's license, auto-approved).
 router.get('/customer-verified-documents', requireAuth, restrictTo(["admin"]), getCustomerVerifiedDocumentsList);
+// Every document one specific customer has submitted — mirrors
+// vendor-documents/:vendorId below for the customer-only flow.
+router.get('/customer-documents/:userId', requireAuth, restrictTo(["admin"]), getCustomerDocuments);
 router.get('/vendor-documents/:vendorId', requireAuth, restrictTo(["admin"]), getVendorAllDocuments);
 router.get('/',  getallvendor);
 

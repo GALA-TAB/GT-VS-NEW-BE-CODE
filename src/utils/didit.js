@@ -102,12 +102,14 @@ function normalizeDiditStatus(status) {
 
 // Reduces Didit's V3 decision object (id_verifications[], liveness_checks[],
 // face_matches[], aml_screenings[], each carrying its own warnings[]) to a
-// small, stable summary for the admin review UI. Deliberately leaves out
-// extracted PII (name, date of birth, document/personal numbers, address)
-// and the document/selfie image URLs: those URLs are presigned and expire
-// quickly, so persisting or displaying them later isn't reliable, and the
-// per-feature status/warnings/scores already answer "why did Didit decide
-// this" without holding onto more identity data than the app needs.
+// stable shape for the admin review UI. Admins see the full submission here
+// — extracted PII (name, date of birth, document number, nationality,
+// address) and AML hit detail — the same way other submitted documents
+// (business certificate, EIN letter, driver's license) are reviewed in
+// full. Document/selfie image URLs are deliberately NOT read from here:
+// Didit's own URLs are presigned and expire quickly, so those are
+// downloaded once and re-hosted instead (see persistDiditMedia in
+// KYCController and DiditVerification.frontImageUrl/backImageUrl/selfieImageUrl).
 function summarizeDiditDecision(decision) {
   if (!decision || typeof decision !== 'object') return null;
 
@@ -132,14 +134,69 @@ function summarizeDiditDecision(decision) {
       ? {
           status: idVerification.status,
           documentType: idVerification.document_type,
-          issuingCountry: idVerification.issuing_state_name || idVerification.issuing_state || null
+          issuingCountry: idVerification.issuing_state_name || idVerification.issuing_state || null,
+          fullName: idVerification.full_name ?? null,
+          dateOfBirth: idVerification.date_of_birth ?? null,
+          documentNumber: idVerification.document_number ?? null,
+          nationality: idVerification.nationality ?? null,
+          address: idVerification.formatted_address || idVerification.address || null,
+          expirationDate: idVerification.expiration_date ?? null
         }
       : null,
     faceMatch: faceMatch ? { status: faceMatch.status, score: faceMatch.score ?? null } : null,
     livenessCheck: livenessCheck ? { status: livenessCheck.status, score: livenessCheck.score ?? null } : null,
-    amlScreening: amlScreening ? { status: amlScreening.status, totalHits: amlScreening.total_hits ?? null } : null,
+    amlScreening: amlScreening
+      ? {
+          status: amlScreening.status,
+          totalHits: amlScreening.total_hits ?? null,
+          hits: (Array.isArray(amlScreening.hits) ? amlScreening.hits : []).map((hit) => ({
+            name: hit.caption ?? null,
+            matchScore: hit.match_score ?? null,
+            riskScore: hit.risk_score ?? null,
+            datasets: Array.isArray(hit.datasets) ? hit.datasets : [],
+            reviewStatus: hit.review_status ?? null,
+            url: hit.url ?? null
+          }))
+        }
+      : null,
     warnings
   };
+}
+
+// Pulls the presigned media URLs straight off a decision object: the
+// document front/back captured during the ID step, and the live selfie
+// captured during liveness. These URLs expire quickly (Didit's own
+// guidance is "download promptly, never persist the URL"), so callers must
+// download the bytes immediately (see downloadDiditMedia) rather than
+// storing what this returns.
+function extractDiditMediaUrls(decision) {
+  if (!decision || typeof decision !== 'object') return { frontImageUrl: null, backImageUrl: null, selfieImageUrl: null };
+
+  const idVerification = Array.isArray(decision.id_verifications) ? decision.id_verifications[0] : null;
+  const livenessCheck = Array.isArray(decision.liveness_checks) ? decision.liveness_checks[0] : null;
+
+  return {
+    frontImageUrl: idVerification?.front_image ?? null,
+    backImageUrl: idVerification?.back_image ?? null,
+    selfieImageUrl: livenessCheck?.reference_image ?? null
+  };
+}
+
+// Downloads one of Didit's presigned media URLs so the caller can re-host
+// the bytes in its own storage before the URL expires. Returns null for a
+// missing URL or a failed fetch — the caller treats that the same as the
+// document not having that image, instead of failing the whole webhook.
+async function downloadDiditMedia(url) {
+  if (!url) return null;
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return null;
+    const contentType = response.headers.get('content-type') || 'image/jpeg';
+    const arrayBuffer = await response.arrayBuffer();
+    return { buffer: Buffer.from(arrayBuffer), contentType };
+  } catch {
+    return null;
+  }
 }
 
 module.exports = {
@@ -148,5 +205,7 @@ module.exports = {
   verifyDiditWebhook,
   normalizeDiditStatus,
   summarizeDiditDecision,
+  extractDiditMediaUrls,
+  downloadDiditMedia,
   DIDIT_WORKFLOW_ID
 };
