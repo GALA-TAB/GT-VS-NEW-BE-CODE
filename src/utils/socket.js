@@ -37,6 +37,7 @@ const Bookings = require('../models/Bookings');
 const User = require('../models/users/User');
 const NotificationPermission = require('../models/NotificationPermission');
 const { sendTwilioSms } = require('./sendTwilioSms');
+const { isMessageDeliverable } = require('./messageDelivery');
 const Notification = require('../models/Notification');
 const Email = require('./email');
 const Chat = require('../models/chat/Chat');
@@ -394,6 +395,9 @@ function initializeSocket(server) {
               chatType: data?.chatType,
               isGroup: false
             });
+            const newChatReceiver = receiversData.find(
+              (r) => r?._id?.toString() === receiverId?.toString()
+            );
             sendNotification({
               userId: receiverId,
               title: 'New Message',
@@ -402,9 +406,9 @@ function initializeSocket(server) {
               fortype: 'customer_support',
               permission: 'help',
               linkUrl:
-                receiversData?.role === 'vendor'
+                newChatReceiver?.role === 'vendor'
                   ? `/vendor-dashboard/vendor-inbox?chatId=${chat._id}`
-                  : receiversData?.role === 'admin'
+                  : newChatReceiver?.role === 'admin'
                     ? `/admin-dashboard/admin-inbox?chatId=${chat._id}`
                     : `/user-dashboard/user-inbox?chatId=${chat._id}`
             });
@@ -512,39 +516,18 @@ function initializeSocket(server) {
           const receiverSocketId = io.sockets.adapter.rooms.get(receiverID?.toString?.());
           console.log('data..................data...........', data);
 
-          if (receiverSocketId) {
-            if (
-              data?.alert_result?.alert === 'True' &&
-              data?.alert_result?.isAllowed === 'True' &&
-              ['completed', 'booked'].includes(findBooking?.status)
-            ) {
-              userSettingsBody.push({
-                userId: receiverID,
-                deliveredAt: new Date()
-              });
-            } else if (
-              data?.alert_result?.alert === 'False' &&
-              data?.alert_result?.isAllowed === 'True'
-            ) {
-              userSettingsBody.push({
-                userId: receiverID,
-                deliveredAt: new Date()
-              });
-            } else if (
-              !bookingId &&
-              data?.alert_result?.alert === 'True' &&
-              data?.alert_result?.isAllowed === 'True'
-            ) {
-              userSettingsBody.push({
-                userId: receiverID,
-                deliveredAt: new Date()
-              });
-            } else if (data?.contentType !== 'text') {
-              userSettingsBody.push({
-                userId: receiverID,
-                deliveredAt: new Date()
-              });
-            }
+          const canDeliver = isMessageDeliverable({
+            alertResult: data?.alert_result,
+            contentType: data?.contentType,
+            bookingId,
+            bookingStatus: findBooking?.status
+          });
+
+          if (receiverSocketId && canDeliver) {
+            userSettingsBody.push({
+              userId: receiverID,
+              deliveredAt: new Date()
+            });
           }
 
           const unreadCount = await Messages.countDocuments({
@@ -565,19 +548,7 @@ function initializeSocket(server) {
           });
 
           if (receiverID.toString() !== userId.toString()) {
-            if (
-              (
-                data?.alert_result?.alert === 'True' &&
-                data?.alert_result?.isAllowed === 'True' &&
-                ['completed', 'booked'].includes(findBooking?.status)) ||
-              (
-                data?.alert_result?.alert === 'False' &&
-                data?.alert_result?.isAllowed === 'True') ||
-              (
-                !bookingId &&
-                data?.alert_result?.alert === 'True' &&
-                data?.alert_result?.isAllowed === 'True') || data?.contentType !== 'text'
-            ) {
+            if (canDeliver) {
               io.to(receiverID.toString()).emit('receive-message', {
                 ...messageEmitBody,
                 unreadCounts: unreadCount,
@@ -2477,13 +2448,12 @@ const sendNotification = async ({
       return 0;
     }
 
-    await sendEmail(user, title, message);
-
-    if (user.contact) {
-      const smsResponse = await sendTwilioSms(user.contact, message);
-      console.log('SMS sent:', smsResponse);
+    // Collapse unread message notifications for the same chat into a single entry
+    if (type === 'message' && linkUrl) {
+      await Notification.deleteMany({ userId: user._id, type: 'message', linkUrl, isRead: false });
     }
 
+    // Save and push the in-app notification first so an email/SMS failure can't suppress it
     const newNotification = new Notification({
       userId: user._id,
       title,
@@ -2499,6 +2469,21 @@ const sendNotification = async ({
       newNotification.isDelivered = true;
       await newNotification.save();
       io.to(user._id.toString()).emit('notification', newNotification);
+    }
+
+    try {
+      await sendEmail(user, title, message);
+    } catch (emailError) {
+      console.error('Notification email failed:', emailError?.message);
+    }
+
+    if (user.contact) {
+      try {
+        const smsResponse = await sendTwilioSms(user.contact, message);
+        console.log('SMS sent:', smsResponse);
+      } catch (smsError) {
+        console.error('Notification SMS failed:', smsError?.message);
+      }
     }
   } catch (error) {
     console.error('Notification middleware error:', error);
