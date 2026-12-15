@@ -130,6 +130,15 @@ const sendNotification = async ({ userId, title, message, type, fortype, permiss
       }
     }
 
+    // SMS is opt-in per category (see notificationPreferences.js)
+    if (user.contact && isAllowed(user, notifCategory, 'sms')) {
+      try {
+        await sendTwilioSms(user.contact, message);
+      } catch (smsErr) {
+        console.error('SMS send failed (notification still saved):', smsErr.message);
+      }
+    }
+
     // if (user.contact) {
     //   const smsResponse = await sendTwilioSms(user.contact, message);
     //   console.log('SMS sent:', smsResponse);

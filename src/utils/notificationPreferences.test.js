@@ -26,3 +26,12 @@ test('categories are limited to the user role', () => {
   assert.ok(customer.includes('reminders'));
   assert.ok(!customer.includes('listings'));
 });
+
+test('sms is opt-in and respects mute all', () => {
+  assert.equal(isAllowed({}, 'bookings', 'sms'), false);
+  const on = { notificationPreferences: { muteAll: false, categories: { bookings: { sms: true } } } };
+  assert.equal(isAllowed(on, 'bookings', 'sms'), true);
+  assert.equal(isAllowed(on, 'messages', 'sms'), false);
+  const muted = { notificationPreferences: { muteAll: true, categories: { bookings: { sms: true } } } };
+  assert.equal(isAllowed(muted, 'bookings', 'sms'), false);
+});

@@ -37,17 +37,22 @@ const TYPE_TO_CATEGORY = {
   user: 'account'
 };
 
-const CHANNELS = ['inApp', 'email'];
+const CHANNELS = ['inApp', 'email', 'sms'];
 
 const getCategory = (type, explicitCategory) => {
   if (explicitCategory && CATEGORIES[explicitCategory]) return explicitCategory;
   return TYPE_TO_CATEGORY[type] || 'other';
 };
 
-// channel: 'inApp' | 'email'. Anything not explicitly switched off is delivered.
+// channel: 'inApp' | 'email' | 'sms'. In-app and email are delivered unless explicitly switched off.
+// SMS costs money and was never sent to users before, so it is opt-in: only sent when switched on.
 const isAllowed = (user, category, channel) => {
-  if (CATEGORIES[category]?.locked) return true;
   const prefs = user?.notificationPreferences;
+  if (channel === 'sms') {
+    if (prefs?.muteAll) return false;
+    return prefs?.categories?.[category]?.sms === true;
+  }
+  if (CATEGORIES[category]?.locked) return true;
   if (!prefs) return true;
   if (prefs.muteAll) return false;
   return prefs.categories?.[category]?.[channel] !== false;

@@ -2481,10 +2481,7 @@ const sendNotification = async ({
       }
     }
 
-    // The email toggle also covers SMS
-    const emailOrSmsAllowed = isAllowed(user, notifCategory, 'email');
-
-    if (emailOrSmsAllowed) {
+    if (isAllowed(user, notifCategory, 'email')) {
       try {
         await sendEmail(user, title, message);
       } catch (emailError) {
@@ -2492,7 +2489,8 @@ const sendNotification = async ({
       }
     }
 
-    if (emailOrSmsAllowed && user.contact) {
+    // SMS is opt-in per category (see notificationPreferences.js)
+    if (user.contact && isAllowed(user, notifCategory, 'sms')) {
       try {
         const smsResponse = await sendTwilioSms(user.contact, message);
         console.log('SMS sent:', smsResponse);

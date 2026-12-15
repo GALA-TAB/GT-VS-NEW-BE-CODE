@@ -13,7 +13,8 @@ const buildResponse = (user) => {
       description,
       locked: !!locked,
       inApp: locked ? true : prefs.categories?.[key]?.inApp !== false,
-      email: locked ? true : prefs.categories?.[key]?.email !== false
+      email: locked ? true : prefs.categories?.[key]?.email !== false,
+      sms: prefs.categories?.[key]?.sms === true
     }))
   };
 };
@@ -40,8 +41,8 @@ const updateNotificationPreferences = catchAsync(async (req, res, next) => {
   for (const [key, channels] of Object.entries(categories || {})) {
     const category = allowed.get(key);
     if (!category) return next(new AppError(`Unknown notification category: ${key}`, 400));
-    if (category.locked) continue;
     for (const channel of CHANNELS) {
+      if (category.locked && channel !== 'sms') continue;
       if (channels?.[channel] === undefined) continue;
       if (typeof channels[channel] !== 'boolean') {
         return next(new AppError(`${key}.${channel} must be true or false`, 400));
