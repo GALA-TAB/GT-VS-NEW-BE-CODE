@@ -4,13 +4,14 @@ const User = require('../models/users/User');
 const Email = require('./email');
 const { sendTwilioSms } = require('./sendTwilioSms');
 const { getIO } = require('./socket');
+const { getCategory, isAllowed } = require('./notificationPreferences');
 
 const sendEmail = async (user, title, message) => {
   const emailInstance = new Email(user.email, user.firstName);
   await emailInstance.sendTextEmail(title, message, { attachment: null });
 };
 
-const sendNotification = async ({ userId, title, message, type, fortype, permission: tab, linkUrl, email = true }) => {
+const sendNotification = async ({ userId, title, message, type, fortype, permission: tab, linkUrl, email = true, category }) => {
   console.log('Sending notification:', { userId, title, message, type, fortype, tab, linkUrl });
   try {
     const io = getIO();
@@ -18,6 +19,8 @@ const sendNotification = async ({ userId, title, message, type, fortype, permiss
     if (!user) {
       return;
     }
+    // Every notification maps to a category the recipient can switch off (see notificationPreferences.js)
+    const notifCategory = getCategory(type, category);
     console.log('Sending notification to user:', user, fortype);
 
     // Admin Notification Handling
@@ -32,13 +35,17 @@ const sendNotification = async ({ userId, title, message, type, fortype, permiss
 
       // Email
       if (permissions.email === true) {
-        if (permissions.admin) {
+        if (permissions.admin && isAllowed(user, notifCategory, 'email')) {
           await sendEmail(user, title, message);
         }
         if (permissions.subadmin) {
           const subAdmins = await User.find({ adminRole: 'subAdmin' }).populate('templateId');
           for (const subAdmin of subAdmins) {
-            if (subAdmin.email && subAdmin?.templateId?.tabPermissions?.includes(tab)) {
+            if (
+              subAdmin.email &&
+              subAdmin?.templateId?.tabPermissions?.includes(tab) &&
+              isAllowed(subAdmin, notifCategory, 'email')
+            ) {
               await sendEmail(subAdmin, title, message);
             }
           }
@@ -63,7 +70,7 @@ const sendNotification = async ({ userId, title, message, type, fortype, permiss
       console.log('Permissions:..........', permissions);
       // Mobile Notification
       if (permissions.mobile === true) {
-        if (permissions.admin === true) {
+        if (permissions.admin === true && isAllowed(user, notifCategory, 'inApp')) {
           const notification = new Notification({ userId: user._id, title, message, type , linkUrl });
           await notification.save();
           io.to('notification_admin').emit('notification', notification);
@@ -74,7 +81,7 @@ const sendNotification = async ({ userId, title, message, type, fortype, permiss
           console.log('Subadmin notification permissions:', tab);
           for (const subAdmin of subAdmins) {
             console.log('Checking subAdmin:', subAdmin._id, subAdmin?.templateId?.tabPermissions);
-            if (subAdmin?.templateId?.tabPermissions?.includes(tab)) {
+            if (subAdmin?.templateId?.tabPermissions?.includes(tab) && isAllowed(subAdmin, notifCategory, 'inApp')) {
               const subNotification = new Notification({
                 userId: subAdmin._id,
                 title,
@@ -94,26 +101,28 @@ const sendNotification = async ({ userId, title, message, type, fortype, permiss
     }
 
     // Save in-app notification FIRST so it persists even if email/socket fail
-    const newNotification = new Notification({
-      userId: user._id,
-      title,
-      message,
-      type,
-      linkUrl
-    });
+    if (isAllowed(user, notifCategory, 'inApp')) {
+      const newNotification = new Notification({
+        userId: user._id,
+        title,
+        message,
+        type,
+        linkUrl
+      });
 
-    await newNotification.save();
-
-    // Emit via socket (real-time push)
-    const room = io.sockets.adapter.rooms.get(user._id.toString());
-    if (room) {
-      newNotification.isDelivered = true;
       await newNotification.save();
-      io.to(user._id.toString()).emit('notification', newNotification);
+
+      // Emit via socket (real-time push)
+      const room = io.sockets.adapter.rooms.get(user._id.toString());
+      if (room) {
+        newNotification.isDelivered = true;
+        await newNotification.save();
+        io.to(user._id.toString()).emit('notification', newNotification);
+      }
     }
 
     // Send email last — failure must not block notification delivery
-    if (email) {
+    if (email && isAllowed(user, notifCategory, 'email')) {
       try {
         await sendEmail(user, title, message);
       } catch (emailErr) {

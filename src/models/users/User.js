@@ -168,6 +168,11 @@ const userSchema = new Schema(
       type: String,
       required: false // Only required for Facebook login
     },
+    // Per-user notification toggles (see utils/notificationPreferences.js)
+    notificationPreferences: {
+      muteAll: { type: Boolean, default: false },
+      categories: { type: Object, default: {} }
+    },
     // Google OAuth tokens for calendar access
     googleCalendar: {
       accessToken: {

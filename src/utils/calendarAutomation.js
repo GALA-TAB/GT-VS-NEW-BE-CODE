@@ -149,6 +149,7 @@ const sendBookingReminders = async () => {
           title: kind === '1h' ? 'Booking starts in 1 hour' : 'Booking reminder',
           message: `Your booking for ${title} ${lead} (${when}).`,
           type: 'calendar',
+          category: 'reminders',
           linkUrl
         });
       } catch (err) {
@@ -241,6 +242,7 @@ const pollVendorCalendar = async (vendor) => {
         kind === '1h' ? 'starts in about an hour' : 'is coming up in the next 24 hours'
       } (${formatWhen(startsAt, event.start.timeZone || 'UTC')}).`,
       type: 'calendar',
+      category: 'reminders',
       linkUrl: VENDOR_CALENDAR_LINK,
       email: false
     });
