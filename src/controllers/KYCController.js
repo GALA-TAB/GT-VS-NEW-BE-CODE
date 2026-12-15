@@ -9,12 +9,44 @@ const {
   createDiditSession,
   verifyDiditWebhook,
   normalizeDiditStatus,
-  summarizeDiditDecision
+  summarizeDiditDecision,
+  extractDiditMediaUrls,
+  downloadDiditMedia
 } = require('../utils/didit');
 const { isCustomerVerified } = require('../utils/customerVerification');
+const { uploadFileToS3, hasAwsCredentials } = require('../middlewares/aws-v3');
 const Vendor = require('../models/users/Vendor');
 const User = require('../models/users/User');
 const sendNotification = require('../utils/storeNotification');
+
+// Re-hosts Didit's document/selfie images the moment a webhook delivers a
+// terminal decision — the only point their presigned URLs are guaranteed
+// to still be valid — so admins can keep viewing them after Didit's URL
+// expires. Skips silently (no AWS configured, download failed, ...): a
+// missing image here just means that one image won't show up for admin,
+// not that the whole webhook should fail.
+const persistDiditMedia = async (decision) => {
+  if (!hasAwsCredentials()) return {};
+
+  const { frontImageUrl, backImageUrl, selfieImageUrl } = extractDiditMediaUrls(decision);
+  const sources = { front: frontImageUrl, back: backImageUrl, selfie: selfieImageUrl };
+
+  const uploaded = await Promise.all(
+    Object.entries(sources).map(async ([label, url]) => {
+      const media = await downloadDiditMedia(url);
+      if (!media) return [label, null];
+      const ext = media.contentType.includes('png') ? 'png' : 'jpg';
+      const key = `didit/${label}_${Date.now()}_${Math.random().toString(36).slice(2)}.${ext}`;
+      const fileUrl = await uploadFileToS3(media.buffer, key, media.contentType).catch(() => null);
+      return [label, fileUrl];
+    })
+  );
+
+  return uploaded.reduce((result, [label, url]) => {
+    if (url) result[label] = url;
+    return result;
+  }, {});
+};
 
 // Helper: check if all 3 doc types are approved and auto-verify vendor
 const checkAndAutoVerifyVendor = async (vendorId) => {
@@ -192,6 +224,8 @@ const handleDiditWebhook = catchAsync(async (req, res) => {
     return res.status(200).json({ success: true }); // event for a stale session
   }
 
+  const media = decision ? await persistDiditMedia(decision).catch(() => ({})) : {};
+
   await DiditVerification.findOneAndUpdate(
     { userId: vendorId },
     {
@@ -199,6 +233,9 @@ const handleDiditWebhook = catchAsync(async (req, res) => {
       sessionId,
       status,
       ...(decision !== undefined ? { decision } : {}),
+      ...(media.front ? { frontImageUrl: media.front } : {}),
+      ...(media.back ? { backImageUrl: media.back } : {}),
+      ...(media.selfie ? { selfieImageUrl: media.selfie } : {}),
       lastEventId: eventId,
       lastWebhookAt: new Date()
     },
@@ -421,7 +458,9 @@ const getVendorAllDocuments = catchAsync(async (req, res, next) => {
     data: {
       vendor,
       // Read-only: Didit's hosted flow decides this automatically, there is
-      // nothing left for an admin to approve or reject here.
+      // nothing left for an admin to approve or reject here. `decision`
+      // carries the full submission (extracted PII, AML hits); the images
+      // are our own re-hosted copies, not Didit's (expired by now) URLs.
       identification: identity ? {
         status: normalizeDiditStatus(identity.status),
         diditStatus: identity.status,
@@ -429,10 +468,58 @@ const getVendorAllDocuments = catchAsync(async (req, res, next) => {
         createdAt: identity.createdAt,
         updatedAt: identity.updatedAt,
         lastWebhookAt: identity.lastWebhookAt,
-        decision: summarizeDiditDecision(identity.decision)
+        decision: summarizeDiditDecision(identity.decision),
+        frontImageUrl: identity.frontImageUrl || null,
+        backImageUrl: identity.backImageUrl || null,
+        selfieImageUrl: identity.selfieImageUrl || null
       } : null,
       businessCertificate: businessCert || null,
       einConfirmation: taxForum || null
+    }
+  });
+});
+
+// Admin endpoint: every document a specific customer (never a vendor) has
+// submitted — the Didit identity result plus the driver's license step,
+// mirroring getVendorAllDocuments above for the customer-only flow.
+const getCustomerDocuments = catchAsync(async (req, res, next) => {
+  const { userId } = req.params;
+
+  const [identity, license, user] = await Promise.all([
+    DiditVerification.findOne({ userId }),
+    CustomerLicenseVerification.findOne({ userId }),
+    User.findOne({ _id: userId, role: 'customer' }).select('firstName lastName email contact profilePicture')
+  ]);
+
+  if (!user) {
+    return next(new AppError('Customer not found', 404));
+  }
+
+  return res.status(200).json({
+    status: 'success',
+    data: {
+      user,
+      identification: identity ? {
+        status: normalizeDiditStatus(identity.status),
+        diditStatus: identity.status,
+        sessionId: identity.sessionId,
+        createdAt: identity.createdAt,
+        updatedAt: identity.updatedAt,
+        lastWebhookAt: identity.lastWebhookAt,
+        decision: summarizeDiditDecision(identity.decision),
+        frontImageUrl: identity.frontImageUrl || null,
+        backImageUrl: identity.backImageUrl || null,
+        selfieImageUrl: identity.selfieImageUrl || null
+      } : null,
+      driverLicense: license
+        ? {
+            frontImageUrl: license.frontImageUrl,
+            backImageUrl: license.backImageUrl,
+            acknowledgedAt: license.acknowledgedAt,
+            createdAt: license.createdAt
+          }
+        : null,
+      isVerified: isCustomerVerified({ diditStatus: identity?.status, hasLicense: !!license })
     }
   });
 });
@@ -712,6 +799,7 @@ module.exports = {
   getPendingDocumentRequests,
   getVerifiedDocumentsList,
   getCustomerVerifiedDocumentsList,
+  getCustomerDocuments,
   startDiditSession,
   getDiditStatus,
   submitDriverLicense,
