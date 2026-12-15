@@ -105,7 +105,7 @@ function normalizeDiditStatus(status) {
 // stable shape for the admin review UI. Admins see the full submission here
 // — extracted PII (name, date of birth, document number, nationality,
 // address) and AML hit detail — the same way other submitted documents
-// (business certificate, EIN letter, driver's license) are reviewed in
+// (business certificate, EIN letter) are reviewed in
 // full. Document/selfie image URLs are deliberately NOT read from here:
 // Didit's own URLs are presigned and expire quickly, so those are
 // downloaded once and re-hosted instead (see persistDiditMedia in
