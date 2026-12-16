@@ -39,6 +39,9 @@ module.exports = (app) => {
   // exact bytes Didit signed, before JSON re-encoding.
   app.use('/api/kycRoute/didit/webhook', express.raw({ type: '*/*' }));
 
+  // SNS delivers inbound SMS notifications as text/plain JSON whose signature covers the exact bytes.
+  app.use('/api/sms/inbound', express.text({ type: '*/*', limit: '256kb' }));
+
   // JSON parser for regular API requests
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ limit: '50mb', extended: true }));

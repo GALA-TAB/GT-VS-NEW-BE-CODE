@@ -102,3 +102,13 @@ services:
         sync: false
       - key: TWILLIO_AUTH_TOKEN
         sync: false
+
+      # ── Booking SMS (AWS End User Messaging SMS) – see docs/SMS_MESSAGING.md ──
+      - key: SMS_ORIGINATION_IDENTITY
+        sync: false
+      - key: SMS_TOLL_FREE_NUMBER
+        sync: false
+      - key: SMS_INBOUND_TOPIC_ARN
+        sync: false
+      - key: SMS_PRODUCTION_ENABLED
+        value: "false"

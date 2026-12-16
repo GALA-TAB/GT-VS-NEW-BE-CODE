@@ -24,6 +24,9 @@ const {
   LoginSchema
 } = require('../utils/joi/emailValidation');
 const { sendOtpVoiceCall, sendTwilioSms } = require('../utils/sendTwilioSms');
+const { toE164, recordOptIn, enableSmsCategories } = require('../utils/smsConsent');
+const { sendOptInConfirmation } = require('../utils/sendTransactionalSms');
+const { CONSENT_LANGUAGE_VERSION } = require('../utils/smsPolicy');
 
 const signToken = (user, expires = process.env.JWT_EXPIRES_IN) =>
   jwt.sign({ user }, process.env.JWT_SECRET, {
@@ -182,9 +185,26 @@ const registerUser = catchAsync(async (req, res, next) => {
     };
   }
 
+  // Optional SMS consent is a separate checkbox from the Terms acceptance above. Only an explicit
+  // `true` for the current consent wording counts; it is recorded once the account exists.
+  delete pendingData.smsConsent;
+  delete pendingData.smsConsentVersion;
+  if (req.body.smsConsent === true && req.body.smsConsentVersion === CONSENT_LANGUAGE_VERSION) {
+    pendingData.smsConsent = {
+      languageVersion: CONSENT_LANGUAGE_VERSION,
+      requestedAt: new Date(),
+      ipAddress: req.ip || req.headers['x-forwarded-for'],
+      userAgent: req.headers['user-agent']
+    };
+  }
+
   // Upsert by email so a user who abandons signup can simply try again with
   // the same email without hitting an "already exists" error.
-  const pendingUser = await PendingRegistration.findOneAndUpdate({ email }, pendingData, {
+  // A retry without the box checked must clear any consent left by an earlier attempt.
+  const pendingUpdate = pendingData.smsConsent
+    ? pendingData
+    : { ...pendingData, $unset: { smsConsent: '' } };
+  const pendingUser = await PendingRegistration.findOneAndUpdate({ email }, pendingUpdate, {
     upsert: true,
     new: true,
     runValidators: true,
@@ -210,6 +230,8 @@ const registerUser = catchAsync(async (req, res, next) => {
 // verification flows below.
 const finalizePendingRegistration = async (pendingUser, verifiedChannel) => {
   const UserData = pendingUser.toObject();
+  const smsConsentRequest = UserData.smsConsent;
+  delete UserData.smsConsent;
   delete UserData._id;
   delete UserData.OTP;
   delete UserData.otpExpiration;
@@ -230,6 +252,29 @@ const finalizePendingRegistration = async (pendingUser, verifiedChannel) => {
     newUser = new Admins(UserData);
   }
   await newUser.save({ validateBeforeSave: false });
+
+  if (smsConsentRequest?.languageVersion) {
+    try {
+      const phoneE164 = toE164(newUser.contact);
+      if (phoneE164) {
+        const { consent, isNewConsentEvent } = await recordOptIn({
+          userId: newUser._id,
+          phoneE164,
+          source: 'signup_form',
+          languageVersion: smsConsentRequest.languageVersion,
+          ipAddress: smsConsentRequest.ipAddress,
+          userAgent: smsConsentRequest.userAgent,
+          consentedAt: smsConsentRequest.requestedAt || new Date()
+        });
+        if (isNewConsentEvent) {
+          await enableSmsCategories(newUser._id);
+          await sendOptInConfirmation({ user: newUser, consent });
+        }
+      }
+    } catch (err) {
+      console.error('Signup SMS consent could not be recorded:', err?.message);
+    }
+  }
 
   createLog({
     actorId: newUser._id,

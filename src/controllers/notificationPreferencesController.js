@@ -2,6 +2,7 @@ const catchAsync = require('../utils/catchAsync');
 const AppError = require('../utils/appError');
 const User = require('../models/users/User');
 const { CHANNELS, categoriesForRole } = require('../utils/notificationPreferences');
+const { SMS_CATEGORIES } = require('../utils/smsPolicy');
 
 const buildResponse = (user) => {
   const prefs = user.notificationPreferences || {};
@@ -14,7 +15,9 @@ const buildResponse = (user) => {
       locked: !!locked,
       inApp: locked ? true : prefs.categories?.[key]?.inApp !== false,
       email: locked ? true : prefs.categories?.[key]?.email !== false,
-      sms: prefs.categories?.[key]?.sms === true
+      sms: prefs.categories?.[key]?.sms === true,
+      // Only booking-related categories can be sent by SMS (the registered use case)
+      smsEligible: SMS_CATEGORIES.includes(key)
     }))
   };
 };

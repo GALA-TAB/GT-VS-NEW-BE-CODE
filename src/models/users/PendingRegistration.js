@@ -36,6 +36,13 @@ const pendingRegistrationSchema = new Schema({
     ipAddress: { type: String, trim: true },
     userAgent: { type: String, trim: true }
   },
+  // Optional SMS opt-in made on the signup form; turned into a consent record when the account is created
+  smsConsent: {
+    languageVersion: { type: String, trim: true },
+    requestedAt: { type: Date },
+    ipAddress: { type: String, trim: true },
+    userAgent: { type: String, trim: true }
+  },
   OTP: { type: String },
   otpExpiration: { type: Number },
   createdAt: {

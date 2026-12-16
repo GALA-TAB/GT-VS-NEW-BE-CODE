@@ -75,6 +75,7 @@ module.exports = (app) => {
     }
   });
 
+  app.post('/api/sms/inbound', require('../controllers/smsController').handleInboundSms);
   app.use('/api/auth', authRoute);
   app.use("/api/message", messageRoute);
   app.use('/api/user', userRoute);

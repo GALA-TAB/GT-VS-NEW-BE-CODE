@@ -2,7 +2,7 @@ const Notification = require('../models/Notification');
 const NotificationPermission = require('../models/NotificationPermission');
 const User = require('../models/users/User');
 const Email = require('./email');
-const { sendTwilioSms } = require('./sendTwilioSms');
+const { sendTransactionalSms } = require('./sendTransactionalSms');
 const { getIO } = require('./socket');
 const { getCategory, isAllowed } = require('./notificationPreferences');
 
@@ -57,12 +57,12 @@ const sendNotification = async ({ userId, title, message, type, fortype, permiss
         if (permissions.subadmin === true) {
           const subAdmins = await User.find({ adminRole: 'subAdmin' }).populate('templateId');
           for (const subAdmin of subAdmins) {
-            if (subAdmin.contact && subAdmin?.templateId?.tabPermissions?.includes(tab)) {
-              const smsResponse = await sendTwilioSms(subAdmin.contact, message);
+            if (subAdmin?.templateId?.tabPermissions?.includes(tab)) {
+              await sendTransactionalSms({ user: subAdmin, category: notifCategory, text: message });
             }
           }
           if (permissions.admin === true) {
-            const smsResponse = await sendTwilioSms(user.contact, message);
+            await sendTransactionalSms({ user, category: notifCategory, text: message });
           }
         }
       }
@@ -130,19 +130,13 @@ const sendNotification = async ({ userId, title, message, type, fortype, permiss
       }
     }
 
-    // SMS is opt-in per category (see notificationPreferences.js)
-    if (user.contact && isAllowed(user, notifCategory, 'sms')) {
-      try {
-        await sendTwilioSms(user.contact, message);
-      } catch (smsErr) {
-        console.error('SMS send failed (notification still saved):', smsErr.message);
-      }
+    // SMS only goes to users with a valid, explicit opt-in and only for booking-related categories
+    // (see sendTransactionalSms.js). Everyone else already got the in-app/email notification above.
+    try {
+      await sendTransactionalSms({ user, category: notifCategory, text: message });
+    } catch (smsErr) {
+      console.error('SMS send failed (notification still saved):', smsErr.message);
     }
-
-    // if (user.contact) {
-    //   const smsResponse = await sendTwilioSms(user.contact, message);
-    //   console.log('SMS sent:', smsResponse);
-    // }
   } catch (error) {
     console.error('Notification middleware error:', error);
   }

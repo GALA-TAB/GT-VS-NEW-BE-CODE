@@ -36,7 +36,7 @@ const {
 const Bookings = require('../models/Bookings');
 const User = require('../models/users/User');
 const NotificationPermission = require('../models/NotificationPermission');
-const { sendTwilioSms } = require('./sendTwilioSms');
+const { sendTransactionalSms } = require('./sendTransactionalSms');
 const { isMessageDeliverable } = require('./messageDelivery');
 const Notification = require('../models/Notification');
 const Email = require('./email');
@@ -2411,12 +2411,12 @@ const sendNotification = async ({
         if (permissions.subadmin === true) {
           const subAdmins = await User.find({ adminRole: 'subAdmin' }).populate('templateId');
           for (const subAdmin of subAdmins) {
-            if (subAdmin.contact && subAdmin?.templateId?.tabPermissions?.includes(tab)) {
-              const smsResponse = await sendTwilioSms(subAdmin.contact, message);
+            if (subAdmin?.templateId?.tabPermissions?.includes(tab)) {
+              await sendTransactionalSms({ user: subAdmin, category: notifCategory, text: message });
             }
           }
           if (permissions.admin === true) {
-            const smsResponse = await sendTwilioSms(user.contact, message);
+            await sendTransactionalSms({ user, category: notifCategory, text: message });
           }
         }
       }
@@ -2489,14 +2489,12 @@ const sendNotification = async ({
       }
     }
 
-    // SMS is opt-in per category (see notificationPreferences.js)
-    if (user.contact && isAllowed(user, notifCategory, 'sms')) {
-      try {
-        const smsResponse = await sendTwilioSms(user.contact, message);
-        console.log('SMS sent:', smsResponse);
-      } catch (smsError) {
-        console.error('Notification SMS failed:', smsError?.message);
-      }
+    // SMS only goes to users with a valid, explicit opt-in and only for booking-related categories
+    // (see sendTransactionalSms.js). Everyone else already got the in-app/email notification above.
+    try {
+      await sendTransactionalSms({ user, category: notifCategory, text: message });
+    } catch (smsError) {
+      console.error('Notification SMS failed:', smsError?.message);
     }
   } catch (error) {
     console.error('Notification middleware error:', error);
