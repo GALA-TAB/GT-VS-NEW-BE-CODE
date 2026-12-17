@@ -1149,6 +1149,10 @@ const getAllUsersforAdmin = catchAsync(async (req, res) => {
 };
   if (role && role !== 'all') query.role = role;
   if (status) query.status = status;
+  const { templateId } = req.query;
+  if (templateId && mongoose.Types.ObjectId.isValid(templateId)) {
+    query.templateId = new mongoose.Types.ObjectId(templateId);
+  }
 
   // Date range filter
   const { startDate, endDate } = req.query;
