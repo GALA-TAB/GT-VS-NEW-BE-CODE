@@ -596,7 +596,9 @@ const createBooking = catchAsync(async (req, res, next) => {
       type: 'booking',
       fortype: 'new_venue',
       permission: 'bookings',
-      linkUrl: `/vendor-dashboard/comfirm-Bookings`
+      linkUrl: instantBookingCheck
+        ? `/vendor-dashboard/confirm-booking-details/${booking._id}`
+        : `/vendor-dashboard/booking-details/${booking._id}`
     });
 
     // Send service address reveal notification to customer for instant bookings
@@ -634,7 +636,7 @@ const createBooking = catchAsync(async (req, res, next) => {
         type: 'booking',
         fortype: 'booking',
         permission: 'bookings',
-        linkUrl: `/user-dashboard/user-booking?tab=0`
+        linkUrl: `/user-dashboard/user-booking-details/${booking._id}`
       });
 
       // Send booking confirmation email with service address to customer (instant booking)
@@ -667,7 +669,7 @@ const createBooking = catchAsync(async (req, res, next) => {
       type: 'booking',
       fortype: 'new_venue',
       permission: 'bookings',
-      linkUrl: `/vendor-dashboard/booking-requests`
+      linkUrl: `/vendor-dashboard/booking-details/${booking._id}`
     });
   }
   // Wallet and shared-cart bookings send placeholder text, never a card to remember
@@ -781,7 +783,7 @@ const updateBookingRequestStatus = catchAsync(async (req, res, next) => {
       type: 'booking',
       fortype: 'booking',
       permission: 'bookings',
-      linkUrl: `/user-dashboard/user-booking?tab=0`
+      linkUrl: `/user-dashboard/user-booking-details/${booking._id}`
     });
 
     // Send booking confirmation email with service address to customer
@@ -829,7 +831,7 @@ const updateBookingRequestStatus = catchAsync(async (req, res, next) => {
       type: 'booking',
       fortype: 'booking',
       permission: 'bookings',
-      linkUrl: `/user-dashboard/user-booking?tab=3`
+      linkUrl: `/user-dashboard/user-booking-details/${booking._id}`
     });
   } else {
     return next(new AppError(`Invalid status ${status}`, 400));
@@ -940,7 +942,7 @@ const cancelBooking = catchAsync(async (req, res, next) => {
     type: 'booking',
     fortype: 'venue_cancellation',
     permission: 'bookings',
-    linkUrl: `/user-dashboard/user-booking?tab=4`
+    linkUrl: `/user-dashboard/user-booking-details/${data._id}`
   });
 
   res.locals.dataId = id; // Store the ID of the canceled booking in res.locals
@@ -2057,7 +2059,7 @@ const extendBooking = catchAsync(async (req, res, next) => {
       type: 'booking',
       fortype: 'booking_extension_accepted',
       permission: 'bookings',
-      linkUrl: `/user-dashboard/user-booking`
+      linkUrl: `/user-dashboard/user-booking-details/${findbooking._id}`
     });
     // Notify vendor
     sendNotification({
