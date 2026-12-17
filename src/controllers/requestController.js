@@ -55,6 +55,22 @@ const {
   applyRefundToReferralReward
 } = require('../utils/referralRewards');
 
+// serviceTypeId may be a single id or several (comma separated or repeated query param).
+const serviceTypeMatchStage = (serviceTypeId) => {
+  const ids = []
+    .concat(serviceTypeId)
+    .flatMap((value) => String(value).split(','))
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .map((value) => new mongoose.Types.ObjectId(value));
+  if (!ids.length) return null;
+  return {
+    $match: {
+      'service.serviceTypeId': ids.length === 1 ? ids[0] : { $in: ids }
+    }
+  };
+};
+
 const filter = (param) => {
   const { status, startDate, endDate, cancelRequest } = param;
   const query = [];
@@ -957,11 +973,8 @@ const getAllBookings = catchAsync(async (req, res, next) => {
     }
   ];
   if (req.query.serviceTypeId) {
-    query.push({
-      $match: {
-        'service.serviceTypeId': new mongoose.Types.ObjectId(req.query.serviceTypeId)
-      }
-    });
+    const serviceTypeStage = serviceTypeMatchStage(req.query.serviceTypeId);
+    if (serviceTypeStage) query.push(serviceTypeStage);
   }
 
   const [total, bookings] = await Promise.all([
@@ -1053,11 +1066,8 @@ const getAllBookingsForVendorService = catchAsync(async (req, res, next) => {
     }
   ];
   if (req.query.serviceTypeId) {
-    query.push({
-      $match: {
-        'service.serviceTypeId': new mongoose.Types.ObjectId(req.query.serviceTypeId)
-      }
-    });
+    const serviceTypeStage = serviceTypeMatchStage(req.query.serviceTypeId);
+    if (serviceTypeStage) query.push(serviceTypeStage);
   }
 
   const [total, bookings] = await Promise.all([
@@ -1108,11 +1118,8 @@ const getAllBookingsForCustomer = catchAsync(async (req, res, next) => {
     }
   ];
   if (req.query.serviceTypeId) {
-    query.push({
-      $match: {
-        'service.serviceTypeId': new mongoose.Types.ObjectId(req.query.serviceTypeId)
-      }
-    });
+    const serviceTypeStage = serviceTypeMatchStage(req.query.serviceTypeId);
+    if (serviceTypeStage) query.push(serviceTypeStage);
   }
 
   // Get total count for pagination
