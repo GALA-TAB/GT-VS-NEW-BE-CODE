@@ -7,6 +7,19 @@ const EventTypeSchema = new Schema(
         type: String,
         required: true,
         trim: true
+    },
+    iconUrl: {
+        type: String,
+        default: ''
+    },
+    pendingIconUrl: {
+        type: String,
+        default: ''
+    },
+    iconStatus: {
+        type: String,
+        enum: ['none', 'pending', 'approved'],
+        default: 'none'
     }
   },
   { timestamps: true }

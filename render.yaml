@@ -69,6 +69,13 @@ services:
       - key: AWS_REGION
         value: us-east-2
 
+      # ── AI event-type icons ──────────────────────────────────────────────────
+      # Set IMAGE_GEN_API_KEY manually in Render dashboard
+      - key: IMAGE_GEN_API_KEY
+        sync: false
+      - key: IMAGE_GEN_MODEL
+        value: gpt-image-1
+
       # ── Stripe ───────────────────────────────────────────────────────────────
       - key: STRIPE_SECRET_ACCESS_KEY
         sync: false

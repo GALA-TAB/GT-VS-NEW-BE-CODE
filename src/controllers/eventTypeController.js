@@ -2,8 +2,21 @@ const EventType = require('../models/EventType');
 const APIFeatures = require('../utils/apiFeatures');
 const AppError = require('../utils/appError');
 const catchAsync = require('../utils/catchAsync');
-const { eventTypeSchema } = require('../utils/joi/eventTypeValidation');
+const { eventTypeSchema, eventTypeIconSchema } = require('../utils/joi/eventTypeValidation');
 const joiError = require('../utils/joiError');
+const { generateEventTypeIcon } = require('../utils/eventTypeIcon');
+
+// Generates an icon and stores it as the pending icon. Returns the updated document,
+// or null when generation is disabled/unavailable or the event type no longer exists.
+const generatePendingIcon = async (id, name) => {
+  const url = await generateEventTypeIcon(name, id);
+  if (!url) return null;
+  return EventType.findByIdAndUpdate(
+    id,
+    { pendingIconUrl: url, iconStatus: 'pending' },
+    { new: true }
+  );
+};
 
 const createEventType = catchAsync(async (req, res, next) => {
   // Validate request body
@@ -11,8 +24,20 @@ const createEventType = catchAsync(async (req, res, next) => {
   const { error } = eventTypeSchema.validate(req.body);
   if (error) return next(new AppError(joiError(error), 400));
 
-  const newEventType = await EventType.create(req.body);
+  const hasManualIcon = Boolean(req.body.iconUrl);
+  const newEventType = await EventType.create({
+    ...req.body,
+    ...(hasManualIcon && { iconStatus: 'approved' })
+  });
   res.locals.dataId = newEventType._id; // For logging
+
+  if (!hasManualIcon) {
+    // Fire and forget: the admin reviews the result later via the icon endpoints
+    generatePendingIcon(newEventType._id, newEventType.name).catch((err) => {
+      console.error('[eventTypeIcon] generation failed for', newEventType._id, err.message);
+    });
+  }
+
   res.status(201).json({
     status: 'success',
     data: {
@@ -24,6 +49,7 @@ const createEventType = catchAsync(async (req, res, next) => {
 // Get All Event Types
 const getAllEventTypes = catchAsync(async (req, res) => {
     const { page = 1, limit = 10, search = '' } = req.query;
+    const isAdmin = req.user?.role === 'admin';
     const skip = (page - 1) * limit;
 
     // Build match stage for search
@@ -38,6 +64,8 @@ const getAllEventTypes = catchAsync(async (req, res) => {
     const pipeline = [
         { $match: matchStage },
         { $sort: { createdAt: -1 } },
+        // Pending icons are only for admin review; never expose them publicly
+        ...(isAdmin ? [] : [{ $project: { pendingIconUrl: 0, iconStatus: 0 } }]),
         {
             $facet: {
                 data: [
@@ -81,7 +109,11 @@ const updateEventType = catchAsync(async (req, res, next) => {
     const { error } = eventTypeSchema.validate(req.body);
     if (error) return next(new AppError(joiError(error), 400));
 
-    const eventType = await EventType.findByIdAndUpdate(id, req.body, {
+    const update = req.body.iconUrl
+        ? { ...req.body, pendingIconUrl: '', iconStatus: 'approved' }
+        : req.body;
+
+    const eventType = await EventType.findByIdAndUpdate(id, update, {
         new: true,
         runValidators: true
     });
@@ -95,7 +127,8 @@ const updateEventType = catchAsync(async (req, res, next) => {
     });
 });
 const getNamesforDropdown = catchAsync(async (req, res, next) => {
-    const eventTypes = await EventType.find().select('name');
+    // Only the approved iconUrl is selected; pendingIconUrl must never be exposed here
+    const eventTypes = await EventType.find().select('name iconUrl');
     res.status(200).json({
         status: 'success',
         data: {
@@ -104,12 +137,78 @@ const getNamesforDropdown = catchAsync(async (req, res, next) => {
     });
 });
 
+const sendEventType = (res, eventType) =>
+    res.status(200).json({ status: 'success', data: { eventType } });
+
+const regenerateEventTypeIcon = catchAsync(async (req, res, next) => {
+    const eventType = await EventType.findById(req.params.id);
+    if (!eventType) return next(new AppError('No event type found with that ID', 404));
+    res.locals.dataId = eventType._id;
+
+    let updated;
+    try {
+        updated = await generatePendingIcon(eventType._id, eventType.name);
+    } catch (err) {
+        console.error('[eventTypeIcon] regeneration failed for', eventType._id, err.message);
+        return next(new AppError('Icon generation failed. Please try again.', 502));
+    }
+    if (!updated) return next(new AppError('Icon generation is not available right now.', 503));
+
+    return sendEventType(res, updated);
+});
+
+const approveEventTypeIcon = catchAsync(async (req, res, next) => {
+    const eventType = await EventType.findById(req.params.id);
+    if (!eventType) return next(new AppError('No event type found with that ID', 404));
+    if (!eventType.pendingIconUrl) return next(new AppError('There is no pending icon to approve', 400));
+    res.locals.dataId = eventType._id;
+
+    eventType.iconUrl = eventType.pendingIconUrl;
+    eventType.pendingIconUrl = '';
+    eventType.iconStatus = 'approved';
+    await eventType.save();
+
+    return sendEventType(res, eventType);
+});
+
+const rejectEventTypeIcon = catchAsync(async (req, res, next) => {
+    const eventType = await EventType.findById(req.params.id);
+    if (!eventType) return next(new AppError('No event type found with that ID', 404));
+    if (!eventType.pendingIconUrl) return next(new AppError('There is no pending icon to reject', 400));
+    res.locals.dataId = eventType._id;
+
+    eventType.pendingIconUrl = '';
+    eventType.iconStatus = eventType.iconUrl ? 'approved' : 'none';
+    await eventType.save();
+
+    return sendEventType(res, eventType);
+});
+
+const setEventTypeIcon = catchAsync(async (req, res, next) => {
+    const { error } = eventTypeIconSchema.validate(req.body);
+    if (error) return next(new AppError(error.details[0].message.replace(/['"]/g, ''), 400, joiError(error)));
+
+    const eventType = await EventType.findByIdAndUpdate(
+        req.params.id,
+        { iconUrl: req.body.iconUrl, pendingIconUrl: '', iconStatus: 'approved' },
+        { new: true, runValidators: true }
+    );
+    if (!eventType) return next(new AppError('No event type found with that ID', 404));
+    res.locals.dataId = eventType._id;
+
+    return sendEventType(res, eventType);
+});
+
 module.exports = {
     createEventType,
     getAllEventTypes,
     deleteEventType,
     updateEventType,
-    getNamesforDropdown
+    getNamesforDropdown,
+    regenerateEventTypeIcon,
+    approveEventTypeIcon,
+    rejectEventTypeIcon,
+    setEventTypeIcon
 };
 
    
