@@ -34,7 +34,7 @@ const createEventType = catchAsync(async (req, res, next) => {
   if (!hasManualIcon) {
     // Fire and forget: the admin reviews the result later via the icon endpoints
     generatePendingIcon(newEventType._id, newEventType.name).catch((err) => {
-      console.error('[eventTypeIcon] generation failed for', newEventType._id, err.message);
+      console.error('[eventTypeIcon] generation failed for', newEventType._id, err.response?.data?.error?.message || err.message);
     });
   }
 
@@ -149,10 +149,14 @@ const regenerateEventTypeIcon = catchAsync(async (req, res, next) => {
     try {
         updated = await generatePendingIcon(eventType._id, eventType.name);
     } catch (err) {
-        console.error('[eventTypeIcon] regeneration failed for', eventType._id, err.message);
-        return next(new AppError('Icon generation failed. Please try again.', 502));
+        // Upstream detail is only returned to admins (this route is admin-only)
+        const reason = err.response?.data?.error?.message || err.message;
+        console.error('[eventTypeIcon] regeneration failed for', eventType._id, reason);
+        return next(new AppError(`Icon generation failed: ${reason}`, 502));
     }
-    if (!updated) return next(new AppError('Icon generation is not available right now.', 503));
+    if (!updated) {
+        return next(new AppError('Icon generation is not configured on the server (IMAGE_GEN_API_KEY is missing).', 503));
+    }
 
     return sendEventType(res, updated);
 });

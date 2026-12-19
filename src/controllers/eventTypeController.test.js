@@ -123,11 +123,17 @@ test('regenerate stores a new pending icon without touching the live icon', asyn
 test('regenerate reports 503 when generation is unavailable and 502 when it fails', async () => {
   store.a = makeDoc({ _id: 'a', name: 'Diwali', iconUrl: '', pendingIconUrl: '', iconStatus: 'none' });
   generator = async () => null;
-  assert.equal((await call(controller.regenerateEventTypeIcon, { params: { id: 'a' } })).error.statusCode, 503);
+  const notConfigured = (await call(controller.regenerateEventTypeIcon, { params: { id: 'a' } })).error;
+  assert.equal(notConfigured.statusCode, 503);
+  assert.match(notConfigured.message, /IMAGE_GEN_API_KEY/);
   generator = async () => {
-    throw new Error('boom');
+    const err = new Error('Request failed with status code 403');
+    err.response = { data: { error: { message: 'Your organization must be verified' } } };
+    throw err;
   };
-  assert.equal((await call(controller.regenerateEventTypeIcon, { params: { id: 'a' } })).error.statusCode, 502);
+  const failed = (await call(controller.regenerateEventTypeIcon, { params: { id: 'a' } })).error;
+  assert.equal(failed.statusCode, 502);
+  assert.match(failed.message, /must be verified/);
   assert.equal(store.a.iconStatus, 'none');
 });
 
