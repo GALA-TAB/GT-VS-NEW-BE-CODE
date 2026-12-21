@@ -50,7 +50,8 @@ const createDispute = catchAsync(async (req, res, next) => {
             type: 'booking',
             fortype: 'venue_cancellation',
             permission: 'disputes',
-            linkUrl: `/admin-dashboard/dispute-details?disputeId=${dispute._id}`
+            linkUrl: `/admin-dashboard/dispute-details?disputeId=${dispute._id}`,
+            bookingId: property
         });
     }
 
@@ -141,7 +142,7 @@ const updateStatus = catchAsync(async (req, res, next) => {
             type: notificationType,
             fortype: 'venue_cancellation',
             permission: 'disputes',
-            linkUrl: oldDispute?.disputeBy?.role === "vendor" ? `/vendor-dashboard/dispute-details?disputeId=${oldDispute._id}` : `/user-dashboard/dispute-details?disputeId=${oldDispute._id}`
+            bookingId: oldDispute.property
         });
     }
 

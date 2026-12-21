@@ -5,14 +5,28 @@ const Email = require('./email');
 const { sendTransactionalSms } = require('./sendTransactionalSms');
 const { getIO } = require('./socket');
 const { getCategory, isAllowed } = require('./notificationPreferences');
+const { resolveBookingNotification } = require('./bookingNotification');
 
 const sendEmail = async (user, title, message) => {
   const emailInstance = new Email(user.email, user.firstName);
   await emailInstance.sendTextEmail(title, message, { attachment: null });
 };
 
-const sendNotification = async ({ userId, title, message, type, fortype, permission: tab, linkUrl, email = true, category }) => {
-  console.log('Sending notification:', { userId, title, message, type, fortype, tab, linkUrl });
+const sendNotification = async ({
+  userId,
+  title,
+  message,
+  type,
+  fortype,
+  permission: tab,
+  linkUrl,
+  email = true,
+  category,
+  bookingId,
+  linkVariant,
+  linkQuery
+}) => {
+  console.log('Sending notification:', { userId, title, message, type, fortype, tab, linkUrl, bookingId });
   try {
     const io = getIO();
     const user = await User.findById(userId);
@@ -21,6 +35,19 @@ const sendNotification = async ({ userId, title, message, type, fortype, permiss
     }
     // Every notification maps to a category the recipient can switch off (see notificationPreferences.js)
     const notifCategory = getCategory(type, category);
+
+    // Booking notifications carry the booking id, its reference in the text and a link to that booking
+    const booking = await resolveBookingNotification({
+      bookingId,
+      role: user.role,
+      message,
+      linkUrl,
+      linkVariant,
+      linkQuery
+    });
+    message = booking.message;
+    linkUrl = booking.linkUrl;
+    bookingId = booking.bookingId;
     console.log('Sending notification to user:', user, fortype);
 
     // Admin Notification Handling
@@ -71,7 +98,7 @@ const sendNotification = async ({ userId, title, message, type, fortype, permiss
       // Mobile Notification
       if (permissions.mobile === true) {
         if (permissions.admin === true && isAllowed(user, notifCategory, 'inApp')) {
-          const notification = new Notification({ userId: user._id, title, message, type , linkUrl });
+          const notification = new Notification({ userId: user._id, title, message, type, linkUrl, bookingId });
           await notification.save();
           io.to('notification_admin').emit('notification', notification);
         }
@@ -87,8 +114,8 @@ const sendNotification = async ({ userId, title, message, type, fortype, permiss
                 title,
                 message,
                 type,
-                linkUrl
-                
+                linkUrl,
+                bookingId
               });
               await subNotification.save();
               io.to(`notification_subAdmin_${subAdmin?._id}`).emit('notification', subNotification);
@@ -107,7 +134,8 @@ const sendNotification = async ({ userId, title, message, type, fortype, permiss
         title,
         message,
         type,
-        linkUrl
+        linkUrl,
+        bookingId
       });
 
       await newNotification.save();

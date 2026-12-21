@@ -9,8 +9,6 @@ const { createUserOAuthClient } = require('../controllers/googleOAuthController'
 
 const HOUR = 60 * 60 * 1000;
 const VENDOR_CALENDAR_LINK = '/vendor-dashboard/calendar';
-const VENDOR_BOOKINGS_LINK = '/vendor-dashboard/comfirm-Bookings';
-const CUSTOMER_BOOKINGS_LINK = '/user-dashboard/user-booking?tab=0';
 const MAX_NEW_EVENT_NOTIFICATIONS = 5;
 
 const formatWhen = (date, timeZone = 'UTC') => {
@@ -135,12 +133,9 @@ const sendBookingReminders = async () => {
     const title = booking.service?.title || 'your booking';
     const when = formatWhen(booking.checkIn);
     const lead = kind === '1h' ? 'starts in about an hour' : 'is coming up in the next 24 hours';
-    const recipients = [
-      { userId: booking.user, linkUrl: CUSTOMER_BOOKINGS_LINK },
-      { userId: booking.service?.vendorId, linkUrl: VENDOR_BOOKINGS_LINK }
-    ];
+    const recipients = [booking.user, booking.service?.vendorId];
 
-    for (const { userId, linkUrl } of recipients) {
+    for (const userId of recipients) {
       if (!userId) continue;
       try {
         if (!(await claimReminder(userId, `booking:${booking._id}`, kind))) continue;
@@ -150,7 +145,7 @@ const sendBookingReminders = async () => {
           message: `Your booking for ${title} ${lead} (${when}).`,
           type: 'calendar',
           category: 'reminders',
-          linkUrl
+          bookingId: booking._id
         });
       } catch (err) {
         console.error('[calendarAutomation] Booking reminder failed:', booking._id, err.message);

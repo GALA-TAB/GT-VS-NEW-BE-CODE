@@ -134,7 +134,7 @@ exports.stripeWebhook = catchAsync(async (req, res, next) => {
             type: 'dispute',
             fortype: 'dispute',
             permission: 'bookings',
-            linkUrl: '/admin-dashboard/disputes'
+            bookingId: payment.booking
           });
         }
         console.log('[webhook] charge.dispute.created — escrow held for charge', chargeId);
@@ -182,7 +182,7 @@ exports.stripeWebhook = catchAsync(async (req, res, next) => {
             type: 'payout',
             fortype: 'payout',
             permission: 'bookings',
-            linkUrl: '/vendor-dashboard/PayOut-Details'
+            bookingId: payment.booking
           });
         }
         await payment.save();

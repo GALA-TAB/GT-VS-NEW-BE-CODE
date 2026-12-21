@@ -126,6 +126,8 @@ module.exports = {
 
       // sort / project as required
       pipeline.push({ $sort: { createdAt: -1 } });
+      // Older notifications have no bookingId; return the key anyway so clients can rely on it
+      pipeline.push({ $addFields: { bookingId: { $ifNull: ['$bookingId', null] } } });
 
       const notifications = await Notification.aggregate(pipeline);
       return notifications;

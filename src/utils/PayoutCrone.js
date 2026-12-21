@@ -99,7 +99,7 @@ cron.schedule('* * * * *', async () => {
             type: 'payout',
             fortype: 'payout',
             permission: 'bookings',
-            linkUrl: '/vendor-dashboard/PayOut-Details'
+            bookingId: booking._id
           });
 
           console.log('[PayoutCrone] Released payment ' + payment._id + ' to vendor ' + payment.vendorId._id + '. Transfer: ' + transfer.id);

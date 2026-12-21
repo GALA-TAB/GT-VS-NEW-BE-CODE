@@ -89,10 +89,7 @@ const AddReview = catchAsync(async (req, res, next) => {
     type: 'review',
     fortype: 'venue_feedback',
     permission: 'review',
-    linkUrl:
-      req.user.role === 'customer'
-        ? `/vendor-dashboard/booking-details/${findBooking?._id}`
-        : `/user-dashboard/user-rating?tab=1`
+    bookingId: findBooking._id
   });
 
   res.locals.dataId = review._id; // Store the ID of the created review in res.locals

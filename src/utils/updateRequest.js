@@ -107,7 +107,7 @@ cron.schedule('* * * * *', async () => {
           type: 'payout',
           fortype: 'payout',
           permission: 'bookings',
-          linkUrl: '/vendor-dashboard/PayOut-Details'
+          bookingId: booking._id
         });
 
         // ── 6. Notify customer of 72-hour dispute window ───────────────────
@@ -120,7 +120,7 @@ cron.schedule('* * * * *', async () => {
           type: 'booking',
           fortype: 'booking',
           permission: 'bookings',
-          linkUrl: '/user-dashboard/user-booking?tab=2'
+          bookingId: booking._id
         });
 
         console.log('[updateRequest] Booking ' + booking._id + ' completed. Escrow held until ' + escrowReleaseAt);

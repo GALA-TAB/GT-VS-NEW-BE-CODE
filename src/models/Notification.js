@@ -34,6 +34,13 @@ const notificationSchema = new mongoose.Schema({
   linkUrl: {
     type: String,
     default: ''
+  },
+  // Set when the notification is about a booking, so clients can open that booking directly
+  bookingId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Booking',
+    default: null,
+    index: true
   }
 });
 

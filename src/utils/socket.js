@@ -598,7 +598,8 @@ function initializeSocket(server) {
             permission: 'help',
             linkUrl: bookingId
               ? `/admin-dashboard/chat-details/${bookingId}`
-              : `/admin-dashboard/chat-messages/${chatId}`
+              : `/admin-dashboard/chat-messages/${chatId}`,
+            bookingId
           });
         }
 
@@ -2355,6 +2356,7 @@ function getIO() {
   return io;
 }
 const { getCategory, isAllowed } = require('./notificationPreferences');
+const { resolveBookingNotification } = require('./bookingNotification');
 
 const sendEmail = async (user, title, message) => {
   const emailInstance = new Email(user.email, user.firstName);
@@ -2369,7 +2371,10 @@ const sendNotification = async ({
   fortype,
   permission: tab,
   linkUrl,
-  category
+  category,
+  bookingId,
+  linkVariant,
+  linkQuery
 }) => {
   try {
     const io = getIO();
@@ -2378,6 +2383,19 @@ const sendNotification = async ({
       return;
     }
     const notifCategory = getCategory(type, category);
+
+    // Booking notifications carry the booking id, its reference in the text and a link to that booking
+    const booking = await resolveBookingNotification({
+      bookingId,
+      role: user.role,
+      message,
+      linkUrl,
+      linkVariant,
+      linkQuery
+    });
+    message = booking.message;
+    linkUrl = booking.linkUrl;
+    bookingId = booking.bookingId;
 
     // Admin Notification Handling
     if (user.role === 'admin' && fortype) {
@@ -2429,7 +2447,8 @@ const sendNotification = async ({
             title,
             message,
             type,
-            linkUrl
+            linkUrl,
+            bookingId
           });
           await notification.save();
           io.to('notification_admin').emit('notification', notification);
@@ -2444,7 +2463,8 @@ const sendNotification = async ({
                 title,
                 message,
                 type,
-                linkUrl
+                linkUrl,
+                bookingId
               });
               await subNotification.save();
               io.to(`notification_subAdmin_${subAdmin?._id}`).emit('notification', subNotification);
@@ -2468,7 +2488,8 @@ const sendNotification = async ({
         title,
         message,
         type,
-        linkUrl
+        linkUrl,
+        bookingId
       });
 
       await newNotification.save();

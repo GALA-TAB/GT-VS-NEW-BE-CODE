@@ -33,7 +33,7 @@ const expireExtensionRequest = async (extensionId, { reason = 'it was not answer
     type: 'booking',
     fortype: 'booking_extension_rejected',
     permission: 'bookings',
-    linkUrl: '/user-dashboard/user-booking?tab=5'
+    bookingId: extension.bookingId
   });
   sendNotification({
     userId: extension.vendorId,
@@ -42,7 +42,8 @@ const expireExtensionRequest = async (extensionId, { reason = 'it was not answer
     type: 'booking',
     fortype: 'booking_extension_rejected',
     permission: 'bookings',
-    linkUrl: '/vendor-dashboard/extend-requests'
+    bookingId: extension.bookingId,
+    linkVariant: 'extension'
   });
   return extension;
 };

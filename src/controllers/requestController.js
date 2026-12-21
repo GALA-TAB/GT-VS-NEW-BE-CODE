@@ -596,9 +596,8 @@ const createBooking = catchAsync(async (req, res, next) => {
       type: 'booking',
       fortype: 'new_venue',
       permission: 'bookings',
-      linkUrl: instantBookingCheck
-        ? `/vendor-dashboard/confirm-booking-details/${booking._id}`
-        : `/vendor-dashboard/booking-details/${booking._id}`
+      bookingId: booking._id,
+      linkVariant: instantBookingCheck ? 'confirmed' : 'request'
     });
 
     // Send service address reveal notification to customer for instant bookings
@@ -636,7 +635,7 @@ const createBooking = catchAsync(async (req, res, next) => {
         type: 'booking',
         fortype: 'booking',
         permission: 'bookings',
-        linkUrl: `/user-dashboard/user-booking-details/${booking._id}`
+        bookingId: booking._id
       });
 
       // Send booking confirmation email with service address to customer (instant booking)
@@ -669,7 +668,8 @@ const createBooking = catchAsync(async (req, res, next) => {
       type: 'booking',
       fortype: 'new_venue',
       permission: 'bookings',
-      linkUrl: `/vendor-dashboard/booking-details/${booking._id}`
+      bookingId: booking._id,
+      linkVariant: 'request'
     });
   }
   // Wallet and shared-cart bookings send placeholder text, never a card to remember
@@ -783,7 +783,7 @@ const updateBookingRequestStatus = catchAsync(async (req, res, next) => {
       type: 'booking',
       fortype: 'booking',
       permission: 'bookings',
-      linkUrl: `/user-dashboard/user-booking-details/${booking._id}`
+      bookingId: booking._id
     });
 
     // Send booking confirmation email with service address to customer
@@ -831,7 +831,7 @@ const updateBookingRequestStatus = catchAsync(async (req, res, next) => {
       type: 'booking',
       fortype: 'booking',
       permission: 'bookings',
-      linkUrl: `/user-dashboard/user-booking-details/${booking._id}`
+      bookingId: booking._id
     });
   } else {
     return next(new AppError(`Invalid status ${status}`, 400));
@@ -932,7 +932,8 @@ const cancelBooking = catchAsync(async (req, res, next) => {
     type: 'booking',
     fortype: 'venue_cancellation',
     permission: 'bookings',
-    linkUrl: `/vendor-dashboard/cancelled-booking-details/${data._id}`
+    bookingId: data._id,
+    linkVariant: 'canceled'
   });
 
   sendNotification({
@@ -942,7 +943,7 @@ const cancelBooking = catchAsync(async (req, res, next) => {
     type: 'booking',
     fortype: 'venue_cancellation',
     permission: 'bookings',
-    linkUrl: `/user-dashboard/user-booking-details/${data._id}`
+    bookingId: data._id
   });
 
   res.locals.dataId = id; // Store the ID of the canceled booking in res.locals
@@ -1589,7 +1590,7 @@ const refundAmount = catchAsync(async (req, res, next) => {
       type: 'booking',
       fortype: 'booking_refund',
       permission: 'bookings',
-      linkUrl: `/user-dashboard/user-finance?tab=1`
+      bookingId: findbooking._id
     });
   } else if (refundType === 'Partial') {
     if (!amount || amount <= 0) {
@@ -1659,7 +1660,7 @@ const refundAmount = catchAsync(async (req, res, next) => {
       type: 'booking',
       fortype: 'venue_cancellation',
       permission: 'bookings',
-      linkUrl: `/user-dashboard/user-finances?tab=1`
+      bookingId: findbooking._id
     });
   }
 
@@ -1984,7 +1985,8 @@ const extendBooking = catchAsync(async (req, res, next) => {
       type: 'booking',
       fortype: 'booking_extension',
       permission: 'bookings',
-      linkUrl: `/vendor-dashboard/extend-requests`
+      bookingId: findbooking._id,
+      linkVariant: 'extension'
     });
   } else if (req.user.role === 'vendor') {
     // Vendor creates extension request - needs customer approval
@@ -2011,7 +2013,7 @@ const extendBooking = catchAsync(async (req, res, next) => {
       type: 'booking',
       fortype: 'booking_extension',
       permission: 'bookings',
-      linkUrl: `/user-dashboard/user-booking?tab=5`
+      bookingId: findbooking._id
     });
   } else if (req.user.role === 'admin') {
     // Admin directly approves extension
@@ -2059,7 +2061,7 @@ const extendBooking = catchAsync(async (req, res, next) => {
       type: 'booking',
       fortype: 'booking_extension_accepted',
       permission: 'bookings',
-      linkUrl: `/user-dashboard/user-booking-details/${findbooking._id}`
+      bookingId: findbooking._id
     });
     // Notify vendor
     sendNotification({
@@ -2069,7 +2071,8 @@ const extendBooking = catchAsync(async (req, res, next) => {
       type: 'booking',
       fortype: 'booking_extension_accepted',
       permission: 'bookings',
-      linkUrl: `/vendor-dashboard/confirm-booking-details/${findbooking._id}`
+      bookingId: findbooking._id,
+      linkVariant: 'confirmed'
     });
   }
 
@@ -2271,7 +2274,7 @@ const acceptorRejectExtension = catchAsync(async (req, res, next) => {
             type: 'booking',
             fortype: 'booking_extension_rejected',
             permission: 'bookings',
-            linkUrl: '/user-dashboard/user-booking?tab=5'
+            bookingId: extensionRequest.bookingId
           });
         }
         return next(
@@ -2355,7 +2358,7 @@ const acceptorRejectExtension = catchAsync(async (req, res, next) => {
         type: 'booking',
         fortype: 'booking_extension_accepted',
         permission: 'bookings',
-        linkUrl: `/user-dashboard/user-booking?tab=0`
+        bookingId: extensionRequest.bookingId
       });
     } else if (req.user.role === 'customer') {
       // Customer approved vendor's extension request
@@ -2366,7 +2369,8 @@ const acceptorRejectExtension = catchAsync(async (req, res, next) => {
         type: 'booking',
         fortype: 'booking_extension_accepted',
         permission: 'bookings',
-        linkUrl: `/vendor-dashboard/booking-extend/details/${extensionRequest.bookingId}`
+        bookingId: extensionRequest.bookingId,
+        linkVariant: 'extension'
       });
     }
   } else {
@@ -2404,7 +2408,7 @@ const acceptorRejectExtension = catchAsync(async (req, res, next) => {
         type: 'booking',
         fortype: 'booking_extension_rejected',
         permission: 'bookings',
-        linkUrl: `/user-dashboard/user-booking?tab=5`
+        bookingId: extensionRequest.bookingId
       });
     } else if (req.user.role === 'customer') {
       // Customer rejected vendor's extension request
@@ -2415,7 +2419,8 @@ const acceptorRejectExtension = catchAsync(async (req, res, next) => {
         type: 'booking',
         fortype: 'booking_extension_rejected',
         permission: 'bookings',
-        linkUrl: `/vendor-dashboard/booking-extend/details/${extensionRequest.bookingId}`
+        bookingId: extensionRequest.bookingId,
+        linkVariant: 'extension'
       });
     }
   }
@@ -2797,7 +2802,8 @@ const cancelExtensionRequest = catchAsync(async (req, res, next) => {
       type: 'booking',
       fortype: 'booking_extension_rejected',
       permission: 'bookings',
-      linkUrl: `/vendor-dashboard/extend-requests`
+      bookingId: extensionRequest.bookingId,
+      linkVariant: 'extension'
     });
   } else if (req.user.role === 'vendor') {
     sendNotification({
@@ -2807,7 +2813,7 @@ const cancelExtensionRequest = catchAsync(async (req, res, next) => {
       type: 'booking',
       fortype: 'booking_extension_rejected',
       permission: 'bookings',
-      linkUrl: `/user-dashboard/user-booking?tab=5`
+      bookingId: extensionRequest.bookingId
     });
   }
 
