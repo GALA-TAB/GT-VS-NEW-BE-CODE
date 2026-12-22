@@ -35,6 +35,11 @@ const buildBookingLink = ({ role, bookingId, status, variant, query }) => {
   const id = toBookingId(bookingId);
   if (!id) return '';
   const suffix = toQueryString(query);
+  // The dispute page is opened by dispute id (passed in the query), not by booking id
+  if (variant === 'dispute') {
+    const dashboard = role === 'vendor' ? 'vendor' : role === 'admin' ? 'admin' : 'user';
+    return `/${dashboard}-dashboard/dispute-details${suffix}`;
+  }
   if (role === 'vendor') {
     const page = VENDOR_VARIANT_PATHS[variant] || VENDOR_STATUS_PATHS[status] || 'booking-details';
     return `/vendor-dashboard/${page}/${id}${suffix}`;

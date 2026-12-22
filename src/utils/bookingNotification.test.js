@@ -33,6 +33,18 @@ test('customers and vendors get the detail page of the booking', () => {
   );
 });
 
+test('dispute notifications open the dispute page of the recipient', () => {
+  const query = { disputeId: 'd1' };
+  assert.equal(
+    buildBookingLink({ role: 'customer', bookingId: BOOKING_ID, variant: 'dispute', query }),
+    '/user-dashboard/dispute-details?disputeId=d1'
+  );
+  assert.equal(
+    buildBookingLink({ role: 'vendor', bookingId: BOOKING_ID, variant: 'dispute', query }),
+    '/vendor-dashboard/dispute-details?disputeId=d1'
+  );
+});
+
 test('query params the page needs are kept and an invalid id gives no link', () => {
   assert.equal(
     buildBookingLink({ role: 'customer', bookingId: BOOKING_ID, query: { chatId: 'c1' } }),

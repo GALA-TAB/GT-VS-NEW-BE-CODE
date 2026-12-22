@@ -142,7 +142,9 @@ const updateStatus = catchAsync(async (req, res, next) => {
             type: notificationType,
             fortype: 'venue_cancellation',
             permission: 'disputes',
-            bookingId: oldDispute.property
+            bookingId: oldDispute.property,
+            linkVariant: 'dispute',
+            linkQuery: { disputeId: dispute._id }
         });
     }
 

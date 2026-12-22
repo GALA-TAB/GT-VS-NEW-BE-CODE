@@ -2085,7 +2085,7 @@ const likeServiceListing = catchAsync(async (req, res, next) => {
     type: 'serviceListing',
     fortype: 'service_like',
     permission: 'serviceManagement',
-    linkUrl:"/vendor-dashboard/service-listing"
+    linkUrl: `/listing-detail/${serviceListing._id}`
   });
   return res.status(200).json({
     status: 'success',
