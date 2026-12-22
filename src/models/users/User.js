@@ -264,6 +264,10 @@ const userSchema = new Schema(
       userAgent: { type: String, trim: true }
     },
     lastLoginAt: Date,
+    // Set by the apps once the first-login welcome / profile tips have been shown,
+    // so they appear once across devices and the website.
+    welcomeSeenAt: Date,
+    profileTipsDismissedAt: Date,
     passwordChangedAt: Date,
     passwordResetToken: String,
     passwordResetExpires: Date,
