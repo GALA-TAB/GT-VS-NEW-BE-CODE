@@ -5,7 +5,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node --test src/utils/referral-program.test.js src/utils/referral-rewards.test.js src/utils/referral-reward-cycle.test.js src/utils/extensionPayments.test.js src/utils/savedCard.test.js src/utils/eventLocation.test.js src/utils/didit.test.js src/utils/customerVerification.test.js src/utils/messageDelivery.test.js src/utils/notificationPreferences.test.js src/utils/sendTransactionalSms.test.js src/utils/eventTypeIcon.test.js src/controllers/eventTypeController.test.js src/utils/bookingNotification.test.js",
+    "test": "node --test src/utils/referral-program.test.js src/utils/referral-rewards.test.js src/utils/referral-reward-cycle.test.js src/utils/extensionPayments.test.js src/utils/savedCard.test.js src/utils/eventLocation.test.js src/utils/didit.test.js src/utils/customerVerification.test.js src/utils/messageDelivery.test.js src/utils/notificationPreferences.test.js src/utils/sendTransactionalSms.test.js src/utils/eventTypeIcon.test.js src/controllers/eventTypeController.test.js src/utils/bookingNotification.test.js src/utils/adminNotificationPermissions.test.js",
     "migrate:notification-bookings": "node migrate-notification-booking-links.js",
     "start": "node src/index.js",
     "dev": "nodemon src/index.js",

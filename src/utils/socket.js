@@ -35,7 +35,7 @@ const {
 } = require('./socket-utils');
 const Bookings = require('../models/Bookings');
 const User = require('../models/users/User');
-const NotificationPermission = require('../models/NotificationPermission');
+const { getAdminPermissions } = require('./adminNotificationPermissions');
 const { sendTransactionalSms } = require('./sendTransactionalSms');
 const { isMessageDeliverable } = require('./messageDelivery');
 const Notification = require('../models/Notification');
@@ -2399,11 +2399,7 @@ const sendNotification = async ({
 
     // Admin Notification Handling
     if (user.role === 'admin' && fortype) {
-      const permissions = await NotificationPermission.findOne({ type: fortype });
-
-      if (!permissions) {
-        return;
-      }
+      const permissions = await getAdminPermissions(fortype);
 
       // Email
       if (permissions.email === true) {

@@ -1,5 +1,5 @@
 const Notification = require('../models/Notification');
-const NotificationPermission = require('../models/NotificationPermission');
+const { getAdminPermissions } = require('./adminNotificationPermissions');
 const User = require('../models/users/User');
 const Email = require('./email');
 const { sendTransactionalSms } = require('./sendTransactionalSms');
@@ -52,13 +52,8 @@ const sendNotification = async ({
 
     // Admin Notification Handling
     if (user.role === 'admin' && fortype) {
-      const permissions = await NotificationPermission.findOne({ type: fortype });
+      const permissions = await getAdminPermissions(fortype);
       console.log('Admin notification permissions:', permissions);
-
-      if (!permissions) {
-        console.log('Notification permission not found for type:', fortype);
-        return;
-      }
 
       // Email
       if (permissions.email === true) {
