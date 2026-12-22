@@ -550,7 +550,8 @@ const scheduleVendorMeeting = catchAsync(async (req, res, next) => {
         title: "Meeting scheduled",
         message: `Your vendor scheduled a meeting with you for ${when} (${timeZone}).`,
         type: "calendar",
-        email: false
+        email: false,
+        linkUrl: "/user-dashboard/user-inbox"
       })
     }
 

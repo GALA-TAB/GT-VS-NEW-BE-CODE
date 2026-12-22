@@ -255,6 +255,7 @@ const VerifyTaxForum = catchAsync(async (req, res, next) => {
     title: notifTitle,
     message: notifMessage,
     type: 'alert',
+    linkUrl: '/vendor-dashboard/profile-verify-start'
   });
 
   res.status(200).json({

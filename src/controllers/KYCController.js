@@ -61,7 +61,8 @@ const checkAndAutoVerifyVendor = async (vendorId) => {
       userId: vendorId,
       title: 'Verification Complete',
       message: 'Congratulations! All your documents have been verified. Your account is now fully verified.',
-      type: 'alert'
+      type: 'alert',
+      linkUrl: '/vendor-dashboard/profile-verify-start'
     });
   } else {
     await Vendor.findByIdAndUpdate(vendorId, { isVerified: false });
@@ -222,7 +223,8 @@ const handleDiditWebhook = catchAsync(async (req, res) => {
       userId: vendorId,
       title: 'Identity Verification Update',
       message: DIDIT_STATUS_NOTIFICATION_MESSAGES[status],
-      type: 'alert'
+      type: 'alert',
+      linkUrl: '/vendor-dashboard/profile-verify-start'
     }).catch(() => {});
 
     // Admin was only ever told about business certificates/EIN letters;

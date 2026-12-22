@@ -325,13 +325,15 @@ const updateReportStatus = catchAsync(async (req, res, next) => {
 
   // Notify the reporter about the status update
   if (status === 'resolved' || status === 'rejected') {
+    const reporterRole = (await User.findById(report.reportedBy).select('role').lean())?.role;
     sendNotification({
       userId: report.reportedBy,
       title: `Report ${status === 'resolved' ? 'Resolved' : 'Rejected'}`,
       message: `Your report has been ${status}. ${adminNote ? `Admin note: ${adminNote}` : ''}`,
       type: 'review',
       fortype: 'venue_feedback',
-      permission: 'review'
+      permission: 'review',
+      linkUrl: reporterRole === 'vendor' ? '/vendor-dashboard/review-to-customer' : '/user-dashboard/user-rating'
     });
   }
 
