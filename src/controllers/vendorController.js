@@ -155,6 +155,38 @@ const defaultPricing = catchAsync(async (req, res, next) => {
   });
 });
 
+// Platform fee a vendor pays on bookings, shown read-only at sign-up and in the vendor dashboard.
+// A vendor's custom percentage wins over the platform default (same rule used when payouts are calculated).
+const getDefaultPlatformFee = async () => {
+  const pricing = await Pricing.findOne({}).lean();
+  return typeof pricing?.pricingPercentage === 'number' ? pricing.pricingPercentage : null;
+};
+
+const platformFee = catchAsync(async (req, res) => {
+  const defaultPercentage = await getDefaultPlatformFee();
+  return res.status(200).json({
+    status: 'success',
+    data: { defaultPercentage, effectivePercentage: defaultPercentage }
+  });
+});
+
+const myPlatformFee = catchAsync(async (req, res) => {
+  const vendorId = req.user.vendorRole === 'staff' ? req.user.staffOf : req.user._id;
+  const [defaultPercentage, vendor] = await Promise.all([
+    getDefaultPlatformFee(),
+    Vendor.findById(vendorId).select('customPricingPercentage').lean()
+  ]);
+  const customPercentage = vendor?.customPricingPercentage || null;
+  return res.status(200).json({
+    status: 'success',
+    data: {
+      defaultPercentage,
+      customPercentage,
+      effectivePercentage: customPercentage || defaultPercentage
+    }
+  });
+});
+
 const updateVendorPricing = catchAsync(async (req, res, next) => {
   const { customPricingPercentage } = req.body;
   const { id } = req.params;
@@ -402,6 +434,8 @@ module.exports = {
   updateVendorProfile,
   stripeConnect,
   defaultPricing,
+  platformFee,
+  myPlatformFee,
   createDefaultPricing,
   updateDefaultPricing,
   updateVendorPricing,
