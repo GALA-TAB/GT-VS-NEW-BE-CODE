@@ -141,8 +141,9 @@ module.exports = {
     try {
       const { userId } = params;
 
+      // Matches the unread query: older notifications may have no isRead field
       await Notification.updateMany(
-        { userId: userId, isRead: false },
+        { userId: userId, $or: [{ isRead: false }, { isRead: { $exists: false } }] },
         { $set: { isRead: true } }
       );
       return true;

@@ -2328,7 +2328,11 @@ function initializeSocket(server) {
 
     socket.on('read-user-notifications', async (data) => {
       try {
-        const notifications = await readUserNotifications({ ...data, userId });
+        // Same account the unread list is loaded for, so a sub-admin clears their own notifications
+        const notifications = await readUserNotifications({
+          ...data,
+          userId: subAdmin ? subAdmin._id : userId
+        });
         socket.emit('read-notifications', {
           success: notifications,
           message: 'Notifications marked as read successfully.'
