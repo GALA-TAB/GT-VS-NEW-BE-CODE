@@ -215,7 +215,7 @@ const updateVendorPricing = catchAsync(async (req, res, next) => {
     dataId: existingVendor._id,
     fortype: 'vendor',
     permission: 'pricing',
-    // linkUrl: `/vendor-dashboard/pricing`
+    linkUrl: '/vendor-dashboard/pricing'
   });
 
   return res.status(200).json({
