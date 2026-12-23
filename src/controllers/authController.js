@@ -54,7 +54,6 @@ const createSendToken = (user, statusCode, res) => {
     'otpExpiration',
     'otpVerifiedAt',
     'lastLoginAt',
-    'createdAt',
     'updatedAt'
   ]);
   const token = signToken(userWithRemovedFields);
@@ -407,7 +406,6 @@ const verifySignupEmailOtp = catchAsync(async (req, res, next) => {
     'passwordResetToken',
     'passwordResetExpires',
     'lastLoginAt',
-    'createdAt',
     'updatedAt'
   ]);
 
@@ -593,7 +591,6 @@ const verifyotp = catchAsync(async (req, res, next) => {
     'passwordResetToken',
     'passwordResetExpires',
     'lastLoginAt',
-    'createdAt',
     'updatedAt'
   ]);
 
@@ -961,7 +958,6 @@ const loginUser = catchAsync(async (req, res, next) => {
     'passwordResetToken',
     'passwordResetExpires',
     'lastLoginAt',
-    'createdAt',
     'updatedAt'
   ]);
   console.log('userData after removing fields', user);
@@ -1183,7 +1179,6 @@ const verifyForgetOtp = catchAsync(async (req, res, next) => {
     'passwordResetToken',
     'passwordResetExpires',
     'lastLoginAt',
-    'createdAt',
     'updatedAt'
   ]);
 
