@@ -78,6 +78,9 @@ const registerUserSchema = Joi.object({
     'any.only': 'You must accept the Terms of Service and Privacy Policy.'
   }),
   termsVersion: Joi.string().max(50).optional(),
+  // Optional SMS consent checkbox; the controller only records it when the version matches.
+  smsConsent: Joi.boolean().optional(),
+  smsConsentVersion: Joi.string().max(50).optional(),
 
   googleId: Joi.string()
     .when('provider', {
